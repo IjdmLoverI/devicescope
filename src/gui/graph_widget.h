@@ -70,12 +70,18 @@ private:
         QRectF area;
         double low = 0;
         double high = 1;
+        /// All fields are "yes" or "no".
+        bool onOff = false;
 
         [[nodiscard]] double y(double value) const;
     };
 
     [[nodiscard]] Micros rightEdge() const;
     [[nodiscard]] QRectF plotArea() const;
+    /// The place that the numbers of the scales need.
+    [[nodiscard]] double marginFor(const std::vector<Lane>& lanes) const;
+    /// The distance of the marks on the scale.
+    [[nodiscard]] static double stepOf(const Lane& lane);
     [[nodiscard]] double x(Micros at, Micros right, const QRectF& plot) const;
     /// `hidden` gets the number of lanes that did not fit.
     [[nodiscard]] std::vector<Lane> buildLanes(Micros right, const QRectF& plot, int& hidden) const;
@@ -84,7 +90,7 @@ private:
     void drawLane(QPainter& painter, const Lane& lane, Micros right, const QRectF& plot) const;
     void drawLine(QPainter& painter, const Lane& lane, const Line& line, Micros right,
                   const QRectF& plot) const;
-    void drawLegend(QPainter& painter, const Lane& lane, Micros right, const QRectF& plot) const;
+    void drawLegend(QPainter& painter, const Lane& lane) const;
     void drawCursor(QPainter& painter, const std::vector<Lane>& lanes, Micros right,
                     const QRectF& plot) const;
 
@@ -99,6 +105,8 @@ private:
     /// The frame of the focus is only for those who work with the keyboard.
     bool m_showFocus = false;
     int m_hiddenLanes = 0;
+    /// The left margin of the last picture; the mouse uses the same one.
+    double m_left;
 };
 
 } // namespace ds

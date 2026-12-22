@@ -15,7 +15,9 @@ namespace ds {
 
 namespace {
 
-constexpr double kLeft = 62;
+/// Large numbers get more, see marginFor().
+constexpr double kLeastLeft = 62;
+constexpr double kMarkGap = 8;
 constexpr double kRight = 14;
 constexpr double kTop = 8;
 constexpr double kBottom = 26;
@@ -66,16 +68,34 @@ int decimalsFor(double step) {
     return std::clamp(static_cast<int>(std::ceil(-std::log10(step) - 1e-9)), 0, 9);
 }
 
+struct Mark {
+    double value;
+    QString text;
+};
+
+std::vector<Mark> marksOf(double low, double high, double step) {
+    std::vector<Mark> result;
+    const int decimals = decimalsFor(step);
+    const double highest = std::floor(high / step);
+    for (double index = std::ceil(low / step); index <= highest; ++index) {
+        const double value = index * step;
+        result.push_back({value, QString::number(value, 'f', decimals)});
+        if (result.size() > 100) {
+            break; // for numbers so large that "+ 1" changes nothing
+        }
+    }
+    return result;
+}
+
 } // namespace
 
 double GraphWidget::Lane::y(double value) const {
     return area.bottom() - (value - low) / (high - low) * area.height();
 }
 
-GraphWidget::GraphWidget(QWidget* parent) : QWidget(parent) {
+GraphWidget::GraphWidget(QWidget* parent) : QWidget(parent), m_left(kLeastLeft) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
-    setAccessibleName(tr("Graph"));
     setCursor(Qt::CrossCursor);
 }
 
@@ -157,7 +177,24 @@ Micros GraphWidget::rightEdge() const {
 }
 
 QRectF GraphWidget::plotArea() const {
-    return QRectF(rect()).adjusted(kLeft, kTop, -kRight, -kBottom);
+    return QRectF(rect()).adjusted(m_left, kTop, -kRight, -kBottom);
+}
+
+double GraphWidget::stepOf(const Lane& lane) {
+    return lane.onOff ? 1 : valueStep(lane.high - lane.low, lane.area.height());
+}
+
+double GraphWidget::marginFor(const std::vector<Lane>& lanes) const {
+    const QFontMetricsF metrics(font());
+    double widest = 0;
+    for (const Lane& lane : lanes) {
+        for (const Mark& mark : marksOf(lane.low, lane.high, stepOf(lane))) {
+            widest = std::max(widest, metrics.horizontalAdvance(mark.text));
+        }
+    }
+    // In steps of 8 pixels, so that the picture does not tremble with every new digit.
+    const double wanted = std::ceil((widest + kMarkGap + 4) / 8) * 8;
+    return std::clamp(wanted, kLeastLeft, std::max(kLeastLeft, width() / 3.0));
 }
 
 double GraphWidget::x(Micros at, Micros right, const QRectF& plot) const {
@@ -174,7 +211,7 @@ std::vector<GraphWidget::Lane> GraphWidget::buildLanes(Micros right, const QRect
     for (const std::size_t index : m_fields) {
         const Field& field = format.fields[index];
         // Fields without a unit have nothing in common, so each gets its own lane.
-        const QString unit = QString::fromStdString(field.unit);
+        const QString unit = unitText(field);
         const auto same = std::ranges::find_if(
             lanes, [&unit](const Lane& lane) { return !unit.isEmpty() && lane.unit == unit; });
         Lane& lane = same != lanes.end() ? *same : lanes.emplace_back();
@@ -216,10 +253,9 @@ void GraphWidget::chooseScale(Lane& lane, const PacketFormat& format) {
         low = 0;
         high = 1;
     }
-    const bool onOff = std::ranges::all_of(lane.lines, [&format](const Line& line) {
-        return format.fields[line.field].type == FieldType::Bool;
-    });
-    if (onOff) {
+    lane.onOff = std::ranges::all_of(
+        lane.lines, [&format](const Line& line) { return isYesNo(format.fields[line.field]); });
+    if (lane.onOff) {
         lane.low = -0.15;
         lane.high = 1.15;
         return;
@@ -239,10 +275,15 @@ void GraphWidget::paintEvent(QPaintEvent* /*event*/) {
     if (!m_store) {
         return;
     }
-    const QRectF plot = plotArea();
+    QRectF plot = plotArea();
     const Micros right = rightEdge();
     m_hiddenLanes = 0;
-    const std::vector<Lane> lanes = buildLanes(right, plot, m_hiddenLanes);
+    std::vector<Lane> lanes = buildLanes(right, plot, m_hiddenLanes);
+    if (const double left = marginFor(lanes); left != m_left) {
+        m_left = left;
+        plot = plotArea();
+        lanes = buildLanes(right, plot, m_hiddenLanes);
+    }
     if (lanes.empty()) {
         painter.setPen(theme.muted);
         painter.drawText(rect().adjusted(20, 20, -20, -20), Qt::AlignCenter | Qt::TextWordWrap,
@@ -291,19 +332,13 @@ void GraphWidget::drawLane(QPainter& painter, const Lane& lane, Micros right,
     const Theme& theme = Theme::current();
     const PacketFormat& format = m_store->format();
     const QRectF& area = lane.area;
-    const bool onOff = lane.high == 1.15;
-    const double step = onOff ? 1 : valueStep(lane.high - lane.low, area.height());
-    const int decimals = decimalsFor(step);
-    const auto lowest = static_cast<qint64>(std::ceil(lane.low / step));
-    const auto highest = static_cast<qint64>(std::floor(lane.high / step));
-    for (qint64 index = lowest; index <= highest; ++index) {
-        const double value = static_cast<double>(index) * step;
-        const double at = lane.y(value);
+    for (const Mark& mark : marksOf(lane.low, lane.high, stepOf(lane))) {
+        const double at = lane.y(mark.value);
         painter.setPen(QPen(theme.grid, 1));
         painter.drawLine(QPointF(area.left(), at), QPointF(area.right(), at));
         painter.setPen(theme.muted);
-        painter.drawText(QRectF(0, at - 9, area.left() - 8, 18), Qt::AlignRight | Qt::AlignVCenter,
-                         QString::number(value, 'f', decimals));
+        painter.drawText(QRectF(0, at - 9, area.left() - kMarkGap, 18),
+                         Qt::AlignRight | Qt::AlignVCenter, mark.text);
     }
     painter.setPen(QPen(theme.border, 1));
     painter.drawLine(area.bottomLeft(), area.bottomRight());
@@ -324,7 +359,7 @@ void GraphWidget::drawLane(QPainter& painter, const Lane& lane, Micros right,
         drawLine(painter, lane, line, right, plot);
     }
     painter.restore();
-    drawLegend(painter, lane, right, plot);
+    drawLegend(painter, lane);
 }
 
 void GraphWidget::drawLine(QPainter& painter, const Lane& lane, const Line& line, Micros right,
@@ -343,11 +378,19 @@ void GraphWidget::drawLine(QPainter& painter, const Lane& lane, const Line& line
     pieces.reserve(2 * line.points.size());
     Micros previousAt{0};
     std::optional<QPointF> previous;
+    // A packet alone between two holes has no line; without a dot nobody would see it.
+    std::vector<QPointF> alone;
+    bool drawn = true;
     for (const HistoryPoint& point : line.points) {
         const double at = x(point.at, right, plot);
         const QPointF low(at, lane.y(point.low));
         const QPointF high(at, lane.y(point.high));
-        if (previous && point.at - previousAt <= largestGap) {
+        const bool joined = previous && point.at - previousAt <= largestGap;
+        if (!joined && !drawn) {
+            alone.push_back(*previous);
+        }
+        drawn = joined || point.low != point.high;
+        if (joined) {
             if (steps) {
                 const QPointF corner(at, previous->y());
                 pieces.emplace_back(*previous, corner);
@@ -364,14 +407,17 @@ void GraphWidget::drawLine(QPainter& painter, const Lane& lane, const Line& line
     const QColor color = Theme::current().line(line.field);
     painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap));
     painter.drawLines(pieces.data(), static_cast<int>(pieces.size()));
-    if (line.points.size() == 1) {
-        painter.setBrush(color);
-        painter.drawEllipse(*previous, 3, 3);
+    if (!drawn) {
+        alone.push_back(*previous);
+    }
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    for (const QPointF& point : alone) {
+        painter.drawEllipse(point, 3, 3);
     }
 }
 
-void GraphWidget::drawLegend(QPainter& painter, const Lane& lane, Micros right,
-                             const QRectF& plot) const {
+void GraphWidget::drawLegend(QPainter& painter, const Lane& lane) const {
     const Theme& theme = Theme::current();
     const PacketFormat& format = m_store->format();
     const double middle = lane.area.top() - kLegendHeight / 2 - 1;
@@ -394,8 +440,6 @@ void GraphWidget::drawLegend(QPainter& painter, const Lane& lane, Micros right,
         painter.drawText(QPointF(at + 16, middle + 4), text);
         at += 16 + width + 16;
     }
-    Q_UNUSED(right)
-    Q_UNUSED(plot)
 }
 
 void GraphWidget::drawCursor(QPainter& painter, const std::vector<Lane>& lanes, Micros right,
@@ -431,8 +475,8 @@ void GraphWidget::drawCursor(QPainter& painter, const std::vector<Lane>& lanes, 
             if (found->low != found->high) {
                 text += QStringLiteral(" … ") + fieldValue(field, found->high);
             }
-            if (!field.unit.empty() && field.type != FieldType::Bool) {
-                text += QLatin1Char(' ') + QString::fromStdString(field.unit);
+            if (!field.unit.empty() && !isYesNo(field)) {
+                text += QLatin1Char(' ') + unitText(field);
             }
             const QColor color = theme.line(line.field);
             rows.push_back({color, text});
