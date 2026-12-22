@@ -37,13 +37,14 @@ A packet is made of these parts, in this order:
 | `start` | 1 to 8 bytes in hex. Two or more make false starts rare. Required |
 | `length.type` | `u8`, `u16` or `u32` |
 | `length.counts` | `payload` (the fields, the default) or `packet` (everything, from the first start byte to the checksum) |
-| `length.max` | The longest payload that is accepted, up to 4096. Keep it close to the real one: a damaged length then does less harm |
+| `length.max` | The longest payload that is accepted, up to 4096. Required. A longer packet is shown as "bad length" in the raw log. Keep it close to the real one: a damaged length then does less harm |
 | `checksum.type` | `none`, `sum8`, `sum16`, `crc16-modbus`, `crc16-ccitt-false`, `crc16-xmodem`, `crc16-kermit`, `crc32` |
 | `checksum.from` | Where the checked part begins: `start` (default), `length` or `payload`. It always ends right before the checksum |
 | `checksum.byteOrder` | The same as `byteOrder` when it is left out |
 
 Without `length` all packets have the size of the fields. With it a packet may be longer than the
-known fields; the rest is ignored, so a newer device keeps working.
+known fields, up to `max`; the rest is ignored. So you can describe only the first fields, and a
+newer device with more of them keeps working.
 
 ## Fields
 
@@ -56,6 +57,6 @@ known fields; the rest is ignored, so a newer device keeps working.
 | `label` | A text, or `{ "en": "...", "uk": "..." }` |
 | `scale`, `offset` | Shown value = number × scale + offset |
 | `unit` | Fields with the same unit share one scale on the graph |
-| `decimals` | Digits after the point; chosen from the scale when left out |
+| `decimals` | Digits after the point on the screen; chosen from the scale when left out. Exports always keep the whole value |
 | `min`, `max` | The normal range. Leaving it gives a warning and an event in the recording |
 | `role` | `sequence` marks the packet number. It grows by one with every packet and lets the program count lost packets |

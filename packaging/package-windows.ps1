@@ -14,7 +14,7 @@ if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }
 New-Item -ItemType Directory -Force $folder | Out-Null
 
 Copy-Item "$Build/bin/devicescope.exe" $folder
-& "$Qt/bin/windeployqt.exe" --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler `
+& "$Qt/bin/windeployqt.exe" --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler `
     --translations uk --skip-plugin-types tls,networkinformation,generic,iconengines,imageformats `
     --exclude-plugins qsqlibase,qsqlmimer,qsqloci,qsqlodbc,qsqlpsql "$folder/devicescope.exe"
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
@@ -22,16 +22,16 @@ if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 # The C++ runtime of Microsoft, so that nothing has to be installed.
 $crt = Get-ChildItem "$env:VCToolsRedistDir/x64" -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
 if (-not $crt) { throw "The C++ runtime was not found" }
-Copy-Item "$($crt.FullName)/*.dll" $folder
+Copy-Item "$($crt.FullName)/msvcp140*.dll", "$($crt.FullName)/vcruntime140*.dll" $folder
 
 Copy-Item -Recurse "$root/formats" $folder
 Copy-Item -Recurse "$root/licenses" $folder
 Copy-Item "$root/THIRD_PARTY.md" "$folder/licenses/THIRD_PARTY.txt"
 Copy-Item "$root/LICENSE" "$folder/licenses/DeviceScope.txt"
 # The bill of materials that Qt ships: every part inside Qt with its copyright and licence.
-Get-ChildItem "$Qt/sbom" -Filter "*.spdx" -ErrorAction SilentlyContinue |
-    Where-Object { $_.Name -match "^(qtbase|qtserialport|qttranslations)-[\d.]+\.spdx$" } |
-    Copy-Item -Destination "$folder/licenses"
+foreach ($part in "qtbase", "qtserialport", "qttranslations") {
+    Copy-Item (Get-Item "$Qt/sbom/$part-*.spdx" -Exclude "*.source.spdx").FullName "$folder/licenses"
+}
 Copy-Item "$root/packaging/README.txt" $folder
 
 # Nothing under the GPL may get in by accident.

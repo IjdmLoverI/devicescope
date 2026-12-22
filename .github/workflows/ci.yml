@@ -79,7 +79,10 @@ jobs:
       - name: Test
         env:
           DS_KEEP_WORKBOOK: ${{ github.workspace }}/export.xlsx
-        run: ctest --preset asan
+          DS_SMALL_DISK: /mnt/small
+        run: |
+          sudo mkdir /mnt/small && sudo mount -t tmpfs -o size=1m,uid=$(id -u) tmpfs /mnt/small
+          ctest --preset asan
       - name: Open the exported workbook with another program
         run: |
           pip3 install --quiet --break-system-packages openpyxl
