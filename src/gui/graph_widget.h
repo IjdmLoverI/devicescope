@@ -74,7 +74,8 @@ private:
     [[nodiscard]] Micros rightEdge() const;
     [[nodiscard]] QRectF plotArea() const;
     [[nodiscard]] double x(Micros at, Micros right, const QRectF& plot) const;
-    [[nodiscard]] std::vector<Lane> buildLanes(Micros right, const QRectF& plot) const;
+    /// `hidden` gets the number of lanes that did not fit.
+    [[nodiscard]] std::vector<Lane> buildLanes(Micros right, const QRectF& plot, int& hidden) const;
     static void chooseScale(Lane& lane, const PacketFormat& format);
     void drawTimeAxis(QPainter& painter, Micros right, const QRectF& plot) const;
     void drawLane(QPainter& painter, const Lane& lane, Micros right, const QRectF& plot) const;

@@ -54,7 +54,7 @@ void Link::connectNow() {
     connect(source, &Source::recordedTime, this, &Link::recordedTime);
     connect(source, &Source::recordedSent, this, &Link::recordedSent);
     connect(source, &Source::recordedRestart, this, &Link::interrupted);
-    connect(source, &Source::ended, this, [this](Message reason) { // a copy, see retryLater()
+    connect(source, &Source::ended, this, [this](const Message& reason) {
         drop();
         setState(LinkState::Ended, reason);
     });

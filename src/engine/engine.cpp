@@ -11,6 +11,14 @@ constexpr std::chrono::milliseconds kIdleStep{50};
 /// How long the program waits at the exit for drivers that hang.
 constexpr std::chrono::milliseconds kExitPatience{2000};
 
+/// Deleting a running thread is not allowed, so a stuck one stays here until the process ends. The
+/// list itself is never destroyed for the same reason.
+std::vector<std::unique_ptr<QThread>>& leftThreads() {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+    static auto& list = *new std::vector<std::unique_ptr<QThread>>;
+    return list;
+}
+
 QByteArray copyOf(ByteView bytes) {
     return {reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size())};
 }
@@ -233,11 +241,13 @@ Engine::~Engine() {
     const QDeadlineTimer deadline(kExitPatience);
     for (std::unique_ptr<QThread>& thread : m_threads) {
         if (!thread->wait(deadline)) {
-            ++s_stuckThreads;
-            // Deleting a running thread is not allowed, so it stays until the process ends.
-            [[maybe_unused]] const QThread* const stuck = thread.release();
+            leftThreads().push_back(std::move(thread));
         }
     }
+}
+
+int Engine::stuckThreads() {
+    return static_cast<int>(leftThreads().size());
 }
 
 template <typename Function> void Engine::inWorker(Function function) {

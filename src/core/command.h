@@ -46,7 +46,7 @@ public:
     /// Bytes of an answer in hex may come in pieces; it is complete after this pause.
     static constexpr Micros kPause = std::chrono::milliseconds(40);
     /// A longer answer is shown cut, with a mark.
-    static constexpr std::size_t kLongest = 16 * 1024;
+    static constexpr std::size_t kLongest = std::size_t{16} * 1024;
 
     ReplyMatcher(Command::Encoding encoding, Bytes start);
 

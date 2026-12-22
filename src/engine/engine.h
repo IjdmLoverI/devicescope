@@ -89,7 +89,7 @@ public:
 
     /// Threads that did not end because a driver never returned. When there are any, the program
     /// must leave with std::_Exit(): normal cleaning would wait for them forever.
-    [[nodiscard]] static int stuckThreads() { return s_stuckThreads; }
+    [[nodiscard]] static int stuckThreads();
 
 private:
     template <typename Function> void inWorker(Function function);
@@ -101,7 +101,6 @@ private:
     Worker* m_worker = nullptr;
     std::vector<std::unique_ptr<QThread>> m_threads;
     quint64 m_lastId = 0;
-    static inline int s_stuckThreads = 0;
 };
 
 } // namespace ds

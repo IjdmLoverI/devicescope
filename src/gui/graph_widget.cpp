@@ -6,7 +6,6 @@
 #include <QDateTime>
 #include <QKeyEvent>
 #include <QPainter>
-#include <QPainterPath>
 #include <QWheelEvent>
 
 #include <cmath>
@@ -166,10 +165,12 @@ double GraphWidget::x(Micros at, Micros right, const QRectF& plot) const {
                               static_cast<double>(m_span.count()) * plot.width();
 }
 
-std::vector<GraphWidget::Lane> GraphWidget::buildLanes(Micros right, const QRectF& plot) const {
+std::vector<GraphWidget::Lane> GraphWidget::buildLanes(Micros right, const QRectF& plot,
+                                                       int& hidden) const {
     std::vector<Lane> lanes;
     const PacketFormat& format = m_store->format();
-    const auto columns = static_cast<std::size_t>(std::max(plot.width(), 1.0));
+    // The pen is two pixels wide, so more points could not be told apart.
+    const auto columns = static_cast<std::size_t>(std::max(plot.width() / 2, 1.0));
     for (const std::size_t index : m_fields) {
         const Field& field = format.fields[index];
         // Fields without a unit have nothing in common, so each gets its own lane.
@@ -188,6 +189,7 @@ std::vector<GraphWidget::Lane> GraphWidget::buildLanes(Micros right, const QRect
     const auto fitting =
         static_cast<std::size_t>(std::max(1.0, (plot.height() + kLaneGap) / least));
     if (lanes.size() > fitting) {
+        hidden = static_cast<int>(lanes.size() - fitting);
         lanes.resize(fitting);
     }
     const auto count = static_cast<double>(lanes.size());
@@ -239,7 +241,8 @@ void GraphWidget::paintEvent(QPaintEvent* /*event*/) {
     }
     const QRectF plot = plotArea();
     const Micros right = rightEdge();
-    const std::vector<Lane> lanes = buildLanes(right, plot);
+    int hidden = 0;
+    const std::vector<Lane> lanes = buildLanes(right, plot, hidden);
     if (lanes.empty()) {
         painter.setPen(theme.muted);
         painter.drawText(rect().adjusted(20, 20, -20, -20), Qt::AlignCenter | Qt::TextWordWrap,
@@ -249,6 +252,11 @@ void GraphWidget::paintEvent(QPaintEvent* /*event*/) {
     drawTimeAxis(painter, right, plot);
     for (const Lane& lane : lanes) {
         drawLane(painter, lane, right, plot);
+    }
+    if (hidden > 0) { // nobody should look for a chosen field in vain
+        painter.setPen(theme.muted);
+        painter.drawText(plot, Qt::AlignRight | Qt::AlignTop,
+                         tr("%n more graph(s): make the window higher", nullptr, hidden));
     }
     drawCursor(painter, lanes, right, plot);
     if (hasFocus() && m_showFocus) {
@@ -334,36 +342,36 @@ void GraphWidget::drawLine(QPainter& painter, const Lane& lane, const Line& line
     const auto usual = (line.points.back().at - line.points.front().at) /
                        static_cast<Micros::rep>(std::max<std::size_t>(line.points.size() - 1, 1));
     const Micros largestGap = std::max(kLargestGap, 4 * usual);
-    QPainterPath path;
-    Micros previous{0};
-    double previousY = 0;
-    bool first = true;
+    // Single short lines and not one path: the painter needs a quarter of the time for them, and
+    // the graph is drawn many times a second.
+    std::vector<QLineF> pieces;
+    pieces.reserve(2 * line.points.size());
+    Micros previousAt{0};
+    std::optional<QPointF> previous;
     for (const HistoryPoint& point : line.points) {
         const double at = x(point.at, right, plot);
-        const double low = lane.y(point.low);
-        const double high = lane.y(point.high);
-        if (first || point.at - previous > largestGap) {
-            path.moveTo(at, low);
-        } else {
+        const QPointF low(at, lane.y(point.low));
+        const QPointF high(at, lane.y(point.high));
+        if (previous && point.at - previousAt <= largestGap) {
             if (steps) {
-                path.lineTo(at, previousY);
+                const QPointF corner(at, previous->y());
+                pieces.emplace_back(*previous, corner);
+                previous = corner;
             }
-            path.lineTo(at, low);
+            pieces.emplace_back(*previous, low);
         }
-        if (low != high) {
-            path.lineTo(at, high);
+        if (point.low != point.high) {
+            pieces.emplace_back(low, high);
         }
-        previousY = high;
-        previous = point.at;
-        first = false;
+        previous = high;
+        previousAt = point.at;
     }
     const QColor color = Theme::current().line(line.field);
-    painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPath(path);
+    painter.setPen(QPen(color, 2, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLines(pieces.data(), static_cast<int>(pieces.size()));
     if (line.points.size() == 1) {
         painter.setBrush(color);
-        painter.drawEllipse(path.currentPosition(), 3, 3);
+        painter.drawEllipse(*previous, 3, 3);
     }
 }
 

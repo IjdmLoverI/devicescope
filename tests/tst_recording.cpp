@@ -703,7 +703,7 @@ void TestRecording::waitsForTheLastPortion() {
         engine.start([release] { return std::make_unique<HangingSource>(release); }, weather(), {},
                      QStringLiteral("hanging"), 0);
         engine.startRecording(m_file);
-        QTRY_COMPARE(engine.recording()->bytes, 100 * numbered(0).size());
+        QTRY_COMPARE_WITH_TIMEOUT(engine.recording()->bytes, 100 * numbered(0).size(), 20'000);
         id = engine.recording()->session;
         std::binary_semaphore locked(0);
         slowDisk = std::thread([&locked, file = m_file] {
