@@ -131,11 +131,14 @@ oneField(const char* field, const std::vector<std::pair<Micros, double>>& values
 
 /// Presses a button of the next question and returns its text. The question blocks the caller, so
 /// this has to be prepared before.
-void answerNextQuestion(const QString& button, int& asked) {
-    auto* const timer = new QTimer(qApp);
+void answerNextQuestion(MainWindow& window, const QString& button, int& asked) {
+    auto* const timer = new QTimer(&window);
     QObject::connect(timer, &QTimer::timeout, timer, [timer, button, &asked] {
         auto* const box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
         if (box == nullptr) {
+            if (auto* const dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+                dialog->reject(); // something else was opened without a question
+            }
             return;
         }
         ++asked;
@@ -351,7 +354,7 @@ void TestWindow::asksBeforeEndingARecording() {
     };
     int asked = 0;
     const auto store = m_window->engine().store();
-    answerNextQuestion(QStringLiteral("Keep recording"), asked);
+    answerNextQuestion(*m_window, QStringLiteral("Keep recording"), asked);
     act();
     QCOMPARE(asked, 1);
     QVERIFY(m_window->isVisible());
@@ -360,7 +363,7 @@ void TestWindow::asksBeforeEndingARecording() {
     if (action == QLatin1String("connect")) {
         return; // the next window would be the dialog itself
     }
-    answerNextQuestion(QStringLiteral("End the recording"), asked);
+    answerNextQuestion(*m_window, QStringLiteral("End the recording"), asked);
     act();
     QCOMPARE(asked, 2);
     QVERIFY(!m_window->isVisible() || m_window->engine().store() != store);

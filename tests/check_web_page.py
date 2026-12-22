@@ -88,7 +88,7 @@ def check_silence(browser):
     page.goto(address)
     page.wait_for_selector("#mark.good")
     link["dead"] = True
-    page.wait_for_function("document.getElementById('state').textContent === "
+    page.wait_for_function("() => document.getElementById('state').textContent === "
                            "'No connection to the program'", timeout=10000)
     assert page.locator("#mark").get_attribute("class") == "warning"
     page.wait_for_timeout(7000)  # it tries again and must not say "connected" too early
@@ -109,7 +109,7 @@ def check_login(browser):
     page.screenshot(path=pictures / "web-login-dark.png")
     page.fill("#code", "abcd2345")
     page.click("#enter")
-    page.wait_for_function("document.getElementById('loginError').textContent === "
+    page.wait_for_function("() => document.getElementById('loginError').textContent === "
                            "'No connection to the program'", timeout=10000)
     page.close()
 
