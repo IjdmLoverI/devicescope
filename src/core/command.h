@@ -55,10 +55,18 @@ public:
     /// A whole line without its end.
     [[nodiscard]] std::optional<Bytes> offerLine(ByteView line) const;
     [[nodiscard]] std::optional<Bytes> offerPacket(ByteView packet);
-    /// Bytes outside of packets, as they come.
-    [[nodiscard]] std::optional<Bytes> offerRaw(ByteView bytes, Micros at);
-    /// Call from time to time while nothing arrives.
+    /// Call from time to time while nothing arrives. The end of a swallowed answer is empty.
     [[nodiscard]] std::optional<Bytes> idle(Micros now);
+
+    /// Takes bytes outside of packets, as they come. Returns how many of them, from the front, do
+    /// not belong to this answer. The answer itself comes out of idle() or offerPacket().
+    [[nodiscard]] std::size_t offerRaw(ByteView bytes, Micros at);
+    /// Gives the first part of an answer that is too long and has not ended yet. The rest of it is
+    /// swallowed, so nobody else takes it for an answer.
+    [[nodiscard]] std::optional<Bytes> takeBeginning();
+    [[nodiscard]] bool swallows() const { return m_swallows; }
+    /// Forgets a half received answer: the connection was opened again.
+    void startAgain();
 
 private:
     [[nodiscard]] std::optional<Bytes> take();
@@ -68,6 +76,8 @@ private:
     /// Raw bytes; with `m_found` they begin with the expected start.
     Bytes m_collected;
     bool m_found = false;
+    /// The beginning was already given away.
+    bool m_swallows = false;
     Micros m_lastAt{0};
 };
 

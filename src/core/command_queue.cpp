@@ -126,8 +126,7 @@ template <typename Offer> void CommandQueue::deliver(Offer offer, Micros at) {
     }
     for (auto late = m_late.begin(); late != m_late.end(); ++late) {
         if (const std::optional<Bytes> reply = offer(late->matcher)) {
-            m_owner.lateReply(late->name, shown(*reply, late->encoding));
-            m_late.erase(late);
+            reportLate(late, *reply);
             next(at);
             return;
         }
@@ -137,6 +136,29 @@ template <typename Offer> void CommandQueue::deliver(Offer offer, Micros at) {
             replied(*reply, at);
         }
     }
+}
+
+void CommandQueue::deliverRaw(ByteView bytes, Micros at) {
+    // The same order as in deliver(). One read may hold a late answer and then the new one, so
+    // each command leaves the bytes before its own answer to the next in the row.
+    if (m_current && m_matcher && m_current->prepared.numbered) {
+        bytes = bytes.first(m_matcher->offerRaw(bytes, at));
+    }
+    for (Late& entry : m_late) {
+        bytes = bytes.first(entry.matcher.offerRaw(bytes, at));
+    }
+    if (m_current && m_matcher && !m_current->prepared.numbered) {
+        [[maybe_unused]] const std::size_t left = m_matcher->offerRaw(bytes, at);
+    }
+}
+
+void CommandQueue::reportLate(std::deque<Late>::iterator entry, const Bytes& reply) {
+    if (!reply.empty()) { // empty: the end of an answer whose beginning was shown already
+        const Bytes beginning(reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(std::min(
+                                                                 reply.size(), kLateShown)));
+        m_owner.lateReply(entry->name, shown(beginning, entry->encoding), reply.size());
+    }
+    m_late.erase(entry);
 }
 
 void CommandQueue::received(const LogEntry& entry) {
@@ -152,8 +174,7 @@ void CommandQueue::received(const LogEntry& entry) {
         for (const Bytes& line : m_lines.feed(entry.bytes)) {
             deliver([&](const ReplyMatcher& matcher) { return matcher.offerLine(line); }, entry.at);
         }
-        deliver([&](ReplyMatcher& matcher) { return matcher.offerRaw(entry.bytes, entry.at); },
-                entry.at);
+        deliverRaw(entry.bytes, entry.at);
         return;
     }
 }
@@ -161,8 +182,7 @@ void CommandQueue::received(const LogEntry& entry) {
 void CommandQueue::tick(Micros now) {
     for (auto late = m_late.begin(); late != m_late.end(); ++late) {
         if (const std::optional<Bytes> reply = late->matcher.idle(now)) {
-            m_owner.lateReply(late->name, shown(*reply, late->encoding));
-            m_late.erase(late);
+            reportLate(late, *reply);
             break;
         }
     }
@@ -187,25 +207,40 @@ void CommandQueue::tick(Micros now) {
     }
     if (m_current && m_current->record.state == CommandState::Waiting &&
         now - m_sentAt >= m_current->command.timeout) {
-        const bool numbered = m_current->prepared.numbered;
-        const Micros remember = numbered
-                                    ? kRememberNumbered
-                                    : std::max<Micros>(kSettle, Micros(m_current->command.timeout));
-        // The same matcher goes on: a part of the answer may already be in it.
-        m_late.push_back({m_current->record.name, *std::move(m_matcher),
-                          m_current->command.encoding, now + remember, !numbered});
-        if (m_late.size() > kMostLate) {
-            m_late.pop_front();
+        // An answer that is too long and does not end: show its beginning and let the rest pass.
+        const std::optional<Bytes> beginning = m_matcher->takeBeginning();
+        rememberCurrent(beginning || !m_current->prepared.numbered, now);
+        if (beginning) {
+            replied(*beginning, now);
+        } else {
+            finish(CommandState::TimedOut,
+                   Message(QT_TRANSLATE_NOOP("Command", "No answer in time")), now);
         }
-        finish(CommandState::TimedOut, Message(QT_TRANSLATE_NOOP("Command", "No answer in time")),
-               now);
         return;
     }
     next(now);
 }
 
+void CommandQueue::rememberCurrent(bool blocks, Micros now) {
+    const Micros remember =
+        blocks ? std::max<Micros>(kSettle, Micros(m_current->command.timeout)) : kRememberNumbered;
+    // The same matcher goes on: a part of the answer may already be in it.
+    m_late.push_back({m_current->record.name, *std::exchange(m_matcher, std::nullopt),
+                      m_current->command.encoding, now + remember, blocks});
+    if (m_late.size() > kMostLate) {
+        m_late.pop_front();
+    }
+}
+
 void CommandQueue::disconnected(Micros now) {
-    m_late.clear();
+    if (m_current && m_current->record.state == CommandState::Waiting) {
+        rememberCurrent(!m_current->prepared.numbered, now);
+    }
+    std::erase_if(m_late, [](const Late& entry) { return entry.matcher.swallows(); });
+    for (Late& entry : m_late) {
+        entry.matcher.startAgain();
+    }
+    m_lines.clear();
     std::deque<Item> waiting = std::exchange(m_waiting, {});
     if (m_current) {
         finish(CommandState::Failed, lostConnection(), now);

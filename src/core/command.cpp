@@ -83,6 +83,7 @@ ReplyMatcher::ReplyMatcher(Command::Encoding encoding, Bytes start)
 
 std::optional<Bytes> ReplyMatcher::take() {
     m_found = false;
+    m_swallows = false;
     return std::exchange(m_collected, {});
 }
 
@@ -112,25 +113,49 @@ std::optional<Bytes> ReplyMatcher::offerPacket(ByteView packet) {
     return std::nullopt;
 }
 
-std::optional<Bytes> ReplyMatcher::offerRaw(ByteView bytes, Micros at) {
+std::size_t ReplyMatcher::offerRaw(ByteView bytes, Micros at) {
     if (m_encoding != Command::Encoding::Hex) {
+        return bytes.size();
+    }
+    if (m_found) {
+        m_lastAt = at;
+        if (!m_swallows) {
+            const ByteView kept =
+                bytes.first(std::min(bytes.size(), kLongest - m_collected.size()));
+            m_collected.insert(m_collected.end(), kept.begin(), kept.end());
+        }
+        return 0;
+    }
+    const std::size_t before = m_collected.size();
+    m_collected.insert(m_collected.end(), bytes.begin(), bytes.end());
+    const auto found = std::ranges::search(m_collected, m_start).begin();
+    if (found == m_collected.end()) {
+        // Keep only what may be the beginning of the start.
+        const std::size_t keep = std::min(m_collected.size(), m_start.size());
+        m_collected.erase(m_collected.begin(),
+                          m_collected.end() - static_cast<std::ptrdiff_t>(keep));
+        return bytes.size();
+    }
+    const auto skipped = static_cast<std::size_t>(found - m_collected.begin());
+    m_collected.erase(m_collected.begin(), found);
+    m_collected.resize(std::min(m_collected.size(), kLongest));
+    m_found = true;
+    m_lastAt = at;
+    return skipped > before ? skipped - before : 0;
+}
+
+std::optional<Bytes> ReplyMatcher::takeBeginning() {
+    if (m_swallows || m_collected.size() < kLongest) {
         return std::nullopt;
     }
-    m_lastAt = at;
-    m_collected.insert(m_collected.end(), bytes.begin(), bytes.end());
-    if (!m_found) {
-        const auto found = std::ranges::search(m_collected, m_start).begin();
-        if (found == m_collected.end()) {
-            // Keep only what may be the beginning of the start.
-            const std::size_t keep = std::min(m_collected.size(), m_start.size());
-            m_collected.erase(m_collected.begin(),
-                              m_collected.end() - static_cast<std::ptrdiff_t>(keep));
-            return std::nullopt;
-        }
-        m_collected.erase(m_collected.begin(), found);
-        m_found = true;
-    }
-    return m_collected.size() >= kLongest ? take() : std::nullopt;
+    m_swallows = true;
+    return std::exchange(m_collected, {});
+}
+
+void ReplyMatcher::startAgain() {
+    m_collected.clear();
+    m_found = false;
+    m_swallows = false;
 }
 
 std::optional<Bytes> ReplyMatcher::idle(Micros now) {

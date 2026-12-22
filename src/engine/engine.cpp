@@ -80,11 +80,15 @@ void Worker::changed(const CommandRecord& record) {
     }
 }
 
-void Worker::lateReply(const std::string& commandName, const std::string& reply) {
-    addEvent(EventKind::Command,
-             Message(QT_TRANSLATE_NOOP("Command", "A late answer to \"%1\" was not used: %2"),
-                     {commandName, reply}),
-             now());
+void Worker::lateReply(const std::string& commandName, const std::string& reply, std::size_t size) {
+    const Message text =
+        size <= CommandQueue::kLateShown
+            ? Message(QT_TRANSLATE_NOOP("Command", "A late answer to \"%1\" was not used: %2"),
+                      {commandName, reply})
+            : Message(QT_TRANSLATE_NOOP("Command", "A late answer to \"%1\" was not used. It has "
+                                                   "%3 bytes and begins with: %2"),
+                      {commandName, reply, std::to_string(size)});
+    addEvent(EventKind::Command, text, now());
 }
 
 void Worker::stuck() {

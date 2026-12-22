@@ -18,8 +18,10 @@ public:
         transmitted.push_back(toPrintable(bytes));
     }
     void changed(const CommandRecord& record) override { records[record.id] = record; }
-    void lateReply(const std::string& commandName, const std::string& reply) override {
+    void lateReply(const std::string& commandName, const std::string& reply,
+                   std::size_t size) override {
         late.push_back(commandName + "=" + reply);
+        lateSize = size;
     }
     void stuck() override {
         ++timesStuck;
@@ -29,6 +31,7 @@ public:
     std::vector<std::string> transmitted;
     std::map<std::uint64_t, CommandRecord> records;
     std::vector<std::string> late;
+    std::size_t lateSize = 0;
     int timesStuck = 0;
     CommandQueue* queue = nullptr;
 };
@@ -37,6 +40,19 @@ LogEntry text(const char* bytes, Micros at = 0ms) {
     const ByteView view = asBytes(bytes);
     return {at, LogKind::Loose, BrokenReason::Checksum, Bytes(view.begin(), view.end()),
             view.size()};
+}
+
+LogEntry raw(Bytes bytes, Micros at) {
+    const std::size_t size = bytes.size();
+    return {at, LogKind::Loose, BrokenReason::Checksum, std::move(bytes), size};
+}
+
+Command hex(const char* line, const char* reply = "") {
+    return {.line = line,
+            .encoding = Command::Encoding::Hex,
+            .lineEnd = Command::LineEnd::None,
+            .replyStart = reply,
+            .timeout = 1000ms};
 }
 
 Command plain(const char* line, const char* reply = "") {
@@ -62,6 +78,12 @@ private slots:
     void numberedCommandsDoNotWait();
     void numberIsComparedWhole();
     void lostConnectionFailsAll();
+    void lateAnswerIsKnownAfterAReconnect();
+    void longHexAnswerStaysWithItsCommand();
+    void endlessHexAnswerIsShownCut();
+    void oneHexAnswerHasOneOwner_data();
+    void oneHexAnswerHasOneOwner();
+    void longLateAnswerIsReportedShort();
     void stuckWriteDropsTheConnection();
     void queueHasALimit();
 
@@ -141,10 +163,10 @@ void TestCommands::findsTextReplyInPieces() {
 
 void TestCommands::findsHexReplyBetweenPackets() {
     ReplyMatcher matcher(Command::Encoding::Hex, Bytes{0x01, 0x83});
-    QVERIFY(!matcher.offerRaw(Bytes{0x55, 0x01}, 10ms));
-    QVERIFY(!matcher.offerRaw(Bytes{0x83, 0x02}, 20ms));
+    QCOMPARE(matcher.offerRaw(Bytes{0x55, 0x01}, 10ms), 2U); // not its bytes yet
+    QCOMPARE(matcher.offerRaw(Bytes{0x83, 0x02}, 20ms), 0U);
     QVERIFY(!matcher.idle(50ms));
-    QVERIFY(!matcher.offerRaw(Bytes{0xC0}, 55ms));
+    QCOMPARE(matcher.offerRaw(Bytes{0xC0}, 55ms), 0U);
     const auto reply = matcher.idle(100ms);
     QCOMPARE(reply.value_or(Bytes{}), (Bytes{0x01, 0x83, 0x02, 0xC0}));
 
@@ -277,7 +299,127 @@ void TestCommands::lostConnectionFailsAll() {
         QVERIFY(owner.records[id].state == CommandState::Failed);
     }
     QCOMPARE(owner.transmitted.size(), 1U); // nothing is sent into a new connection by itself
+    QVERIFY(queue.busy());                  // the device has the first one and may still answer
+    queue.tick(2010ms);
     QVERIFY(!queue.busy());
+}
+
+/// Opening a serial port again does not stop the device from answering.
+void TestCommands::lateAnswerIsKnownAfterAReconnect() {
+    Recorded owner;
+    CommandQueue queue(owner);
+    Command slow = plain("A");
+    slow.timeout = 10s;
+    queue.add(slow, 1, 0, 0ms);
+    queue.sent(1, 0ms);
+    queue.tick(10s);
+    QVERIFY(owner.records[1].state == CommandState::TimedOut);
+    QVERIFY(queue.expectsReply()); // so the limit of silence does not cut the connection
+    queue.received(text("val", 14s));
+    queue.disconnected(15s);
+    queue.add(plain("B"), 2, 0, 15'600ms);
+    QCOMPARE(owner.transmitted.size(), 1U);
+    queue.received(text("value of A\n", 16s));
+    QCOMPARE(owner.late, std::vector<std::string>{"A=value of A"});
+    QCOMPARE(owner.transmitted.size(), 2U);
+    queue.sent(2, 16s);
+    queue.received(text("value of B\n", 17s));
+    QCOMPARE(owner.records[2].reply, std::string("value of B"));
+
+    // The same for a command that was still waiting when the connection broke.
+    queue.add(plain("C"), 3, 0, 20s);
+    queue.sent(3, 20s);
+    queue.disconnected(20'500ms);
+    QVERIFY(owner.records[3].state == CommandState::Failed);
+    queue.add(plain("D"), 4, 0, 21s);
+    queue.received(text("value of C\n", 21'100ms));
+    QCOMPARE(owner.late.back(), std::string("C=value of C"));
+    QVERIFY(owner.records[4].state == CommandState::Sending);
+}
+
+/// 20 KB in pieces: the end of the first answer is not the answer to the second command.
+void TestCommands::longHexAnswerStaysWithItsCommand() {
+    Recorded owner;
+    CommandQueue queue(owner);
+    queue.add(hex("01"), 1, 0, 0ms);
+    queue.add(hex("02"), 2, 0, 0ms);
+    queue.sent(1, 0ms);
+    Micros at = 10ms;
+    for (int i = 0; i < 20; ++i, at += 1ms) {
+        queue.received(raw(Bytes(1024, 0x11), at));
+        queue.tick(at);
+        QCOMPARE(owner.transmitted.size(), 1U);
+    }
+    queue.tick(at + 50ms);
+    QVERIFY(owner.records[1].state == CommandState::Replied);
+    QVERIFY(owner.records[1].reply.ends_with("11 11 (cut)"));
+    QCOMPARE(owner.transmitted.size(), 2U);
+    queue.sent(2, at + 50ms);
+    queue.received(raw({0x22}, at + 60ms));
+    queue.tick(at + 110ms);
+    QCOMPARE(owner.records[2].reply, std::string("22"));
+}
+
+/// The device never pauses, so there is no end of the answer to wait for.
+void TestCommands::endlessHexAnswerIsShownCut() {
+    Recorded owner;
+    CommandQueue queue(owner);
+    queue.add(hex("01"), 1, 0, 0ms);
+    queue.add(hex("02"), 2, 0, 0ms);
+    queue.sent(1, 0ms);
+    Micros at = 0ms;
+    for (; at < 1500ms; at += 10ms) {
+        queue.received(raw(Bytes(1024, 0x11), at));
+        queue.tick(at);
+    }
+    QVERIFY(owner.records[1].state == CommandState::Replied); // and not "no answer in time"
+    QVERIFY(owner.records[1].reply.ends_with("(cut)"));
+    QCOMPARE(owner.transmitted.size(), 1U); // the rest still flows
+    queue.tick(at + 50ms);
+    QCOMPARE(owner.transmitted.size(), 2U);
+    QVERIFY(owner.late.empty()); // the rest is not reported as one more answer
+}
+
+void TestCommands::oneHexAnswerHasOneOwner_data() {
+    QTest::addColumn<QByteArray>("received");
+    QTest::addColumn<QByteArray>("late");
+    QTest::newRow("only the new answer") << QByteArray::fromHex("0103AA") << QByteArray();
+    QTest::newRow("the late one before it")
+        << QByteArray::fromHex("7788 0103AA") << QByteArray("01=77 88");
+}
+
+void TestCommands::oneHexAnswerHasOneOwner() {
+    QFETCH(QByteArray, received);
+    QFETCH(QByteArray, late);
+    Recorded owner;
+    CommandQueue queue(owner);
+    queue.add(hex("01"), 1, 0, 0ms);
+    queue.sent(1, 0ms);
+    queue.tick(1000ms);                                 // without a number and without an answer
+    queue.add(hex("05 {id}", "01 {id}"), 2, 0, 1100ms); // the number of the second command is 3
+    queue.sent(2, 1100ms);
+    queue.received(raw(Bytes(received.begin(), received.end()), 1200ms));
+    queue.tick(1250ms);
+    queue.tick(1300ms);
+    QCOMPARE(owner.records[2].reply, std::string("01 03 AA"));
+    std::string reported;
+    for (const std::string& item : owner.late) {
+        reported += item;
+    }
+    QCOMPARE(reported, late.toStdString());
+}
+
+void TestCommands::longLateAnswerIsReportedShort() {
+    Recorded owner;
+    CommandQueue queue(owner);
+    queue.add(hex("01"), 1, 0, 0ms);
+    queue.sent(1, 0ms);
+    queue.tick(1000ms);
+    queue.received(raw(Bytes(12'000, 0xAB), 1010ms));
+    queue.tick(1100ms);
+    QCOMPARE(owner.lateSize, 12'000U);
+    QCOMPARE(owner.late.back().size(),
+             std::string("01=").size() + 3 * CommandQueue::kLateShown - 1);
 }
 
 void TestCommands::stuckWriteDropsTheConnection() {
