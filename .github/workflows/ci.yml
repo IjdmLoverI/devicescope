@@ -12,12 +12,98 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  QT_VERSION: 6.8.3
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+  CTEST_PARALLEL_LEVEL: 4
+  FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.deps
+
 jobs:
-  repository:
-    name: Repository files
+  # Fast checks go first; the long jobs start only when these pass.
+  quick:
+    name: Format and fuzz
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Licence and README are present
-        run: test -s LICENSE && test -s README.md
+      - name: Formatting
+        run: |
+          pipx install clang-format==22.1.8
+          clang-format --version
+          git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
+      - uses: actions/cache@v4
+        with:
+          path: .deps
+          key: deps-fuzz-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build the fuzz targets
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          cmake --preset fuzz -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR"
+          cmake --build --preset fuzz
+      - name: Fuzz the parser and the description reader for a minute each
+        run: |
+          mkdir -p corpus/parser corpus/format
+          cp formats/*.json corpus/format/
+          build/fuzz/bin/fuzz_stream_parser -max_total_time=60 -max_len=4096 -print_final_stats=1 corpus/parser
+          build/fuzz/bin/fuzz_packet_format -max_total_time=60 -max_len=4096 -print_final_stats=1 corpus/format
+
+  linux:
+    name: Linux, ${{ matrix.preset }}
+    needs: quick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [asan]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtserialport
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: .deps
+          key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libgl1-mesa-dev libxkbcommon-dev clang-tidy-18
+      - name: Build
+        run: |
+          cmake --preset ${{ matrix.preset }} -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+          cmake --build --preset ${{ matrix.preset }}
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }}
+      - name: clang-tidy
+        if: matrix.preset == 'asan'
+        run: git ls-files 'src/*.cpp' | xargs -P 4 -n 1 clang-tidy-18 -p build/asan --quiet
+
+  windows:
+    name: Windows, MSVC
+    needs: quick
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: qtserialport
+          cache: true
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: actions/cache@v4
+        with:
+          path: .deps
+          key: deps-msvc-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build
+        shell: bash
+        run: |
+          cmake --preset release -DFETCHCONTENT_BASE_DIR="${FETCHCONTENT_BASE_DIR//\\//}"
+          cmake --build --preset release
+      - name: Test
+        run: ctest --preset release
