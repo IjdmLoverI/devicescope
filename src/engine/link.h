@@ -37,7 +37,7 @@ public:
     void setPatient(bool on);
 
 signals:
-    void stateChanged(ds::LinkState state, const ds::Message& detail, int attempt,
+    void stateChanged(ds::LinkState state, const ds::Message& detail,
                       std::chrono::milliseconds untilRetry);
     void received(const QByteArray& bytes);
     void sent(quint64 id);

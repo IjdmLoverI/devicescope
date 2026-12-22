@@ -116,15 +116,13 @@ std::vector<CommandRecord> LiveStore::commands() const {
     return {m_commands.begin(), m_commands.end()};
 }
 
-void LiveStore::setState(LinkState state, Message detail, int attempt,
-                         std::chrono::milliseconds untilRetry) {
+void LiveStore::setState(LinkState state, Message detail, std::chrono::milliseconds untilRetry) {
     const std::scoped_lock lock(m_mutex);
     if (state == LinkState::Stopped && !m_stoppedAt) { // the worker reports the stop once more
         m_stoppedAt = nowLocked();
     }
     m_status.state = state;
     m_status.detail = std::move(detail);
-    m_status.attempt = attempt;
     m_retryAt = Clock::now() + untilRetry;
 }
 
@@ -136,7 +134,7 @@ LiveStatus LiveStore::status() const {
             std::chrono::milliseconds(0),
             std::chrono::duration_cast<std::chrono::milliseconds>(m_retryAt - Clock::now()));
     }
-    if (result.state == LinkState::Stopped) { // its clock stands still and would keep the last rate
+    if (m_stoppedAt) { // its clock stands still and would keep the last rate
         result.packetsPerSecond = 0;
         result.bytesPerSecond = 0;
         return result;

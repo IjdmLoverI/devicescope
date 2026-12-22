@@ -34,8 +34,7 @@ private:
                    std::size_t size) override;
     void stuck() override;
 
-    void onState(LinkState state, const Message& detail, int attempt,
-                 std::chrono::milliseconds untilRetry);
+    void onState(LinkState state, const Message& detail, std::chrono::milliseconds untilRetry);
     void onReceived(const QByteArray& bytes);
     void onInterrupted();
     void onSent(quint64 id);

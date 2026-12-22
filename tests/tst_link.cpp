@@ -58,11 +58,11 @@ struct State {
 /// A link together with everything it said.
 struct Watched {
     explicit Watched(SourceFactory factory, LinkPolicy policy) : link(std::move(factory), policy) {
-        QObject::connect(&link, &Link::stateChanged, &link,
-                         [this](LinkState state, const Message& detail, int /*attempt*/,
-                                std::chrono::milliseconds pause) {
-                             states.push_back({state, detail.english(), pause});
-                         });
+        QObject::connect(
+            &link, &Link::stateChanged, &link,
+            [this](LinkState state, const Message& detail, std::chrono::milliseconds pause) {
+                states.push_back({state, detail.english(), pause});
+            });
         QObject::connect(&link, &Link::received, &link,
                          [this](const QByteArray& bytes) { data += bytes; });
         QObject::connect(&link, &Link::sent, &link, [this](quint64 id) { sent.push_back(id); });

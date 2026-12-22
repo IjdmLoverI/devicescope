@@ -99,12 +99,11 @@ void Worker::setRecorder(std::shared_ptr<Recorder> recorder) {
     m_recorder = std::move(recorder);
 }
 
-void Worker::onState(LinkState state, const Message& detail, int attempt,
-                     std::chrono::milliseconds untilRetry) {
+void Worker::onState(LinkState state, const Message& detail, std::chrono::milliseconds untilRetry) {
     if (m_cancelled && state != LinkState::Stopped) {
         return; // the user has already stopped this session
     }
-    m_store->setState(state, detail, attempt, untilRetry);
+    m_store->setState(state, detail, untilRetry);
     if (state == LinkState::Connected) {
         m_lastReason.clear();
         addEvent(EventKind::Link, Message(QT_TRANSLATE_NOOP("Link", "Connected")), now());

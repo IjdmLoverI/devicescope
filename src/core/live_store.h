@@ -44,7 +44,6 @@ struct LiveStatus {
     LinkState state = LinkState::Stopped;
     /// Why the link is in this state, for example the last error.
     Message detail;
-    int attempt = 0;
     std::chrono::milliseconds untilRetry{0};
     Counters counters;
     double packetsPerSecond = 0;
@@ -91,7 +90,7 @@ public:
     /// The session is over: commands without an answer end with this reason, and nothing changes
     /// them any more.
     void closeCommands(const Message& reason);
-    void setState(LinkState state, Message detail = {}, int attempt = 0,
+    void setState(LinkState state, Message detail = {},
                   std::chrono::milliseconds untilRetry = std::chrono::milliseconds(0));
     /// A replay runs on the clock of the recording, not on ours.
     void setRecordedTime(Micros now);

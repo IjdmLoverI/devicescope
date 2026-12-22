@@ -149,7 +149,7 @@ void Link::send(quint64 id, const QByteArray& bytes) {
 
 void Link::setState(LinkState state, const Message& detail, milliseconds untilRetry) {
     m_state = state;
-    emit stateChanged(state, detail, m_backoff.attempts(), untilRetry);
+    emit stateChanged(state, detail, untilRetry);
 }
 
 } // namespace ds
