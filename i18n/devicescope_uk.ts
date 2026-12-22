@@ -32,10 +32,6 @@
         <translation>Чекає: на попередню команду ще може прийти запізніла відповідь</translation>
     </message>
     <message>
-        <source>The system did not take the bytes in time</source>
-        <translation>Система не прийняла байти вчасно</translation>
-    </message>
-    <message>
         <source>No answer in time</source>
         <translation>Немає вчасної відповіді</translation>
     </message>
@@ -509,24 +505,12 @@
         <source>Choose at least one field in the table</source>
         <translation>Виберіть у таблиці хоча б одне поле</translation>
     </message>
-    <message numerus="yes">
-        <source>%n more graph(s): make the window higher</source>
-        <translation>
-            <numerusform>Ще %n графік: збільште вікно у висоту</numerusform>
-            <numerusform>Ще %n графіки: збільште вікно у висоту</numerusform>
-            <numerusform>Ще %n графіків: збільште вікно у висоту</numerusform>
-        </translation>
-    </message>
 </context>
 <context>
     <name>ds::LogModel</name>
     <message>
         <source>← packet</source>
         <translation>← пакет</translation>
-    </message>
-    <message>
-        <source>← broken</source>
-        <translation>← битий</translation>
     </message>
     <message>
         <source>← other</source>
@@ -785,6 +769,14 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
         <source>Web view</source>
         <translation>Вебперегляд</translation>
     </message>
+    <message numerus="yes">
+        <source>%n more graph(s): make the window higher</source>
+        <translation>
+            <numerusform>Ще %n графік: збільште вікно у висоту</numerusform>
+            <numerusform>Ще %n графіки: збільште вікно у висоту</numerusform>
+            <numerusform>Ще %n графіків: збільште вікно у висоту</numerusform>
+        </translation>
+    </message>
 </context>
 <context>
     <name>ds::SendPage</name>
@@ -992,10 +984,6 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
     <message>
         <source>Value</source>
         <translation>Значення</translation>
-    </message>
-    <message>
-        <source>Unit</source>
-        <translation>Одиниця</translation>
     </message>
     <message>
         <source>Lowest</source>

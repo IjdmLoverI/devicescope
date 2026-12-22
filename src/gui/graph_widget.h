@@ -39,6 +39,9 @@ public:
     /// Zooms around a place from 0 (left edge) to 1 (right edge). Below 1 shows more detail.
     void zoom(double factor, double around);
 
+    /// Graphs of chosen fields that did not fit into the last picture.
+    [[nodiscard]] int hiddenGraphs() const { return m_hiddenLanes; }
+
     [[nodiscard]] QSize sizeHint() const override { return {640, 320}; }
     [[nodiscard]] QSize minimumSizeHint() const override;
 
@@ -95,6 +98,7 @@ private:
     std::optional<double> m_dragFrom;
     /// The frame of the focus is only for those who work with the keyboard.
     bool m_showFocus = false;
+    int m_hiddenLanes = 0;
 };
 
 } // namespace ds

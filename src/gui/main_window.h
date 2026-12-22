@@ -76,6 +76,7 @@ private:
     void showRecording();
     void updateButtons();
     void updateGraphControls();
+    void showGraphHint();
     void fitValueColumns(bool mayShow);
     void showAbout();
 

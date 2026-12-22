@@ -281,6 +281,21 @@ void TestWindow::choosesFields() {
         model->setData(model->index(row, 0), Qt::Unchecked, Qt::CheckStateRole);
     }
     QVERIFY(!graph->grab().isNull()); // the hint instead of an empty picture
+
+    // Six graphs do not fit into a low window, and the window says so.
+    for (int row = 0; row < model->rowCount(); ++row) {
+        model->setData(model->index(row, 0), Qt::Checked, Qt::CheckStateRole);
+    }
+    m_window->resize(853, 480);
+    const auto said = [this] {
+        const auto labels = m_window->findChildren<QLabel*>();
+        return std::ranges::any_of(labels, [](const QLabel* label) {
+            return label->toolTip().contains(QLatin1String("make the window higher"));
+        });
+    };
+    QTRY_VERIFY(said());
+    m_window->resize(1200, 1100);
+    QTRY_VERIFY(!said());
 }
 
 void TestWindow::logStandsStillWhileScrolled() {

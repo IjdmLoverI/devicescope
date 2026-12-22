@@ -19,9 +19,9 @@ constexpr double kLeft = 62;
 constexpr double kRight = 14;
 constexpr double kTop = 8;
 constexpr double kBottom = 26;
-constexpr double kLaneGap = 10;
-constexpr double kLegendHeight = 20;
-constexpr double kSmallestLane = 58;
+constexpr double kLaneGap = 8;
+constexpr double kLegendHeight = 18;
+constexpr double kSmallestLane = 40;
 /// A longer hole in the data is a hole in the line.
 constexpr Micros kLargestGap = std::chrono::seconds(2);
 
@@ -241,8 +241,8 @@ void GraphWidget::paintEvent(QPaintEvent* /*event*/) {
     }
     const QRectF plot = plotArea();
     const Micros right = rightEdge();
-    int hidden = 0;
-    const std::vector<Lane> lanes = buildLanes(right, plot, hidden);
+    m_hiddenLanes = 0;
+    const std::vector<Lane> lanes = buildLanes(right, plot, m_hiddenLanes);
     if (lanes.empty()) {
         painter.setPen(theme.muted);
         painter.drawText(rect().adjusted(20, 20, -20, -20), Qt::AlignCenter | Qt::TextWordWrap,
@@ -252,11 +252,6 @@ void GraphWidget::paintEvent(QPaintEvent* /*event*/) {
     drawTimeAxis(painter, right, plot);
     for (const Lane& lane : lanes) {
         drawLane(painter, lane, right, plot);
-    }
-    if (hidden > 0) { // nobody should look for a chosen field in vain
-        painter.setPen(theme.muted);
-        painter.drawText(plot, Qt::AlignRight | Qt::AlignTop,
-                         tr("%n more graph(s): make the window higher", nullptr, hidden));
     }
     drawCursor(painter, lanes, right, plot);
     if (hasFocus() && m_showFocus) {

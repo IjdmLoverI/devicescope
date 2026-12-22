@@ -29,6 +29,6 @@ if(DS_WITH_TRANSLATIONS)
         TS_FILES ${PROJECT_SOURCE_DIR}/i18n/devicescope_uk.ts
         PLURALS_TS_FILE ${PROJECT_SOURCE_DIR}/i18n/devicescope_en.ts
         SOURCE_TARGETS ds_core ds_engine ds_web ds_gui
-        LUPDATE_OPTIONS -locations none
+        LUPDATE_OPTIONS -locations none -no-obsolete
         RESOURCE_PREFIX /i18n)
 endif()

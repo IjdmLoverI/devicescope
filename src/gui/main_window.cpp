@@ -393,7 +393,7 @@ void MainWindow::setTexts() {
                                : seconds < 3600 ? tr("%n minute(s)", nullptr, seconds / 60)
                                                 : tr("1 hour"));
     }
-    m_graphHint->setFullText(tr("Wheel: zoom. Drag: move. Double click: back to now."));
+    showGraphHint();
     m_logMode->setAccessibleName(tr("Show data as"));
     m_logMode->setItemText(0, tr("Hex"));
     m_logMode->setItemText(1, tr("Binary"));
@@ -579,6 +579,7 @@ void MainWindow::refreshSlow() {
         status.state == LinkState::Connected || status.state == LinkState::Silent;
     m_send->refresh(m_store.get(), connected && !m_replay);
     m_web->refresh();
+    showGraphHint();
     updateButtons();
 }
 
@@ -729,6 +730,13 @@ void MainWindow::fitValueColumns(bool mayShow) {
 void MainWindow::resizeEvent(QResizeEvent* event) {
     QMainWindow::resizeEvent(event);
     fitValueColumns(true);
+}
+
+void MainWindow::showGraphHint() {
+    const int hidden = m_graph->hiddenGraphs(); // nobody should look for a chosen field in vain
+    m_graphHint->setFullText(hidden > 0
+                                 ? tr("%n more graph(s): make the window higher", nullptr, hidden)
+                                 : tr("Wheel: zoom. Drag: move. Double click: back to now."));
 }
 
 void MainWindow::updateGraphControls() {
