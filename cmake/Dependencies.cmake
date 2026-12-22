@@ -12,3 +12,48 @@ FetchContent_Declare(json
 set(JSON_BuildTests OFF CACHE INTERNAL "")
 set(JSON_Install OFF CACHE INTERNAL "")
 FetchContent_MakeAvailable(json)
+
+if(NOT DS_BUILD_APP)
+    return()
+endif()
+
+# zlib and libxlsxwriter are only downloaded; we build the few files we need ourselves. This
+# leaves out the optional parts of libxlsxwriter that are under other licences.
+FetchContent_Declare(zlib
+    URL https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
+    URL_HASH SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+    DOWNLOAD_NO_PROGRESS ON
+    SOURCE_SUBDIR not-used)
+FetchContent_Declare(xlsxwriter
+    URL https://github.com/jmcnamara/libxlsxwriter/archive/refs/tags/v1.2.5.tar.gz
+    URL_HASH SHA256=41b7d307d7b579dada6a007b97b0b74d2e3068e1cf3f8b4a7774421873477215
+    DOWNLOAD_NO_PROGRESS ON
+    SOURCE_SUBDIR not-used)
+FetchContent_MakeAvailable(zlib xlsxwriter)
+
+file(GLOB zlib_sources ${zlib_SOURCE_DIR}/*.c)
+file(GLOB xlsxwriter_sources ${xlsxwriter_SOURCE_DIR}/src/*.c)
+set(minizip_dir ${xlsxwriter_SOURCE_DIR}/third_party/minizip)
+set(minizip_sources ${minizip_dir}/ioapi.c ${minizip_dir}/zip.c)
+if(WIN32)
+    list(APPEND minizip_sources ${minizip_dir}/iowin32.c)
+endif()
+add_library(ds_xlsxwriter STATIC ${zlib_sources} ${xlsxwriter_sources} ${minizip_sources})
+target_include_directories(ds_xlsxwriter SYSTEM
+    PUBLIC ${xlsxwriter_SOURCE_DIR}/include
+    PRIVATE ${zlib_SOURCE_DIR})
+target_compile_definitions(ds_xlsxwriter PRIVATE USE_STANDARD_TMPFILE USE_NO_MD5)
+if(MSVC)
+    target_compile_definitions(ds_xlsxwriter PRIVATE
+        _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)
+    target_compile_options(ds_xlsxwriter PRIVATE /w)
+else()
+    target_compile_definitions(ds_xlsxwriter PRIVATE HAVE_UNISTD_H)
+    target_compile_options(ds_xlsxwriter PRIVATE -w)
+endif()
+if(MINGW)
+    # libxlsxwriter opens files by a UTF-16 name only with MSVC. Without this a folder with
+    # Ukrainian letters does not work in local MinGW builds.
+    set_source_files_properties(${xlsxwriter_SOURCE_DIR}/src/packager.c
+        PROPERTIES COMPILE_OPTIONS "-U__MINGW32__")
+endif()

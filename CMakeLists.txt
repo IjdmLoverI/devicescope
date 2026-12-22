@@ -9,6 +9,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
 option(DS_WARNINGS_AS_ERRORS "Stop the build on a warning in our own code" ON)
 option(DS_BUILD_TESTS "Build the tests" ON)
+option(DS_BUILD_APP "Build everything that needs Qt" ON)
+option(DS_WITH_SERIAL "Support serial ports (needs the Qt Serial Port module)" ON)
 option(DS_BUILD_FUZZERS "Build the fuzz targets (clang with libFuzzer)" OFF)
 set(DS_SANITIZE "" CACHE STRING "Sanitizers for the whole build, for example address,undefined")
 
@@ -21,6 +23,15 @@ include(cmake/Warnings.cmake)
 include(cmake/Dependencies.cmake)
 
 add_subdirectory(src/core)
+
+if(DS_BUILD_APP)
+    find_package(Qt6 6.8 REQUIRED COMPONENTS Core Network Sql)
+    if(DS_WITH_SERIAL)
+        find_package(Qt6 6.8 REQUIRED COMPONENTS SerialPort)
+    endif()
+    qt_standard_project_setup(REQUIRES 6.8)
+    add_subdirectory(src/engine)
+endif()
 
 if(DS_BUILD_TESTS)
     enable_testing()

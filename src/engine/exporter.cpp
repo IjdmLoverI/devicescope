@@ -1,0 +1,380 @@
+#include "engine/exporter.h"
+
+#include "engine/database.h"
+#include "engine/source.h"
+
+#include <QDateTime>
+#include <QFile>
+#include <QFileInfo>
+
+#include <xlsxwriter.h>
+
+#include <cmath>
+#include <filesystem>
+#include <memory>
+
+namespace ds {
+
+namespace {
+
+constexpr int kPage = 500;
+
+struct Column {
+    QString title;
+    int decimals = 0;
+};
+
+/// One kind of a file. Every function returns false on an error.
+class TableWriter {
+public:
+    TableWriter() = default;
+    TableWriter(const TableWriter&) = delete;
+    TableWriter& operator=(const TableWriter&) = delete;
+    TableWriter(TableWriter&&) = delete;
+    TableWriter& operator=(TableWriter&&) = delete;
+    virtual ~TableWriter() = default;
+
+    virtual bool begin(const std::vector<Column>& columns) = 0;
+    virtual bool addRow(qint64 wallMs, double seconds, std::span<const double> values) = 0;
+    virtual bool finish(const SessionInfo& info, const Counters& counters,
+                        const std::vector<StoredEvent>& events) = 0;
+    [[nodiscard]] virtual QString error() const = 0;
+};
+
+class CsvWriter final : public TableWriter {
+public:
+    explicit CsvWriter(const QString& path) : m_file(path) {}
+
+    bool begin(const std::vector<Column>& columns) override {
+        if (!m_file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        m_columns = columns;
+        // Without this mark Excel shows wrong letters for "°C" and for Ukrainian names.
+        QByteArray line("\xEF\xBB\xBFtime,seconds");
+        for (const Column& column : columns) {
+            line += ',' + quoted(column.title.toUtf8());
+        }
+        return write(line);
+    }
+
+    bool addRow(qint64 wallMs, double seconds, std::span<const double> values) override {
+        QByteArray line = QDateTime::fromMSecsSinceEpoch(wallMs)
+                              .toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss.zzz"))
+                              .toLatin1();
+        line += ',' + QByteArray::number(seconds, 'f', 6);
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            line += ',';
+            if (std::isfinite(values[i])) {
+                line += QByteArray::number(values[i], 'f', m_columns[i].decimals);
+            }
+        }
+        return write(line);
+    }
+
+    bool finish(const SessionInfo& /*info*/, const Counters& /*counters*/,
+                const std::vector<StoredEvent>& /*events*/) override {
+        const bool ok = m_file.flush();
+        m_file.close();
+        return ok;
+    }
+
+    [[nodiscard]] QString error() const override { return m_file.errorString(); }
+
+private:
+    static QByteArray quoted(QByteArray text) {
+        if (text.contains(',') || text.contains('"') || text.contains('\n')) {
+            text.replace('"', "\"\"");
+            return '"' + text + '"';
+        }
+        return text;
+    }
+    bool write(QByteArray& line) {
+        line += "\r\n";
+        return m_file.write(line) == line.size();
+    }
+
+    QFile m_file;
+    std::vector<Column> m_columns;
+};
+
+class XlsxWriter final : public TableWriter {
+public:
+    explicit XlsxWriter(const QString& path) {
+        lxw_workbook_options options{};
+        options.constant_memory = LXW_TRUE; // rows go to the disk, not to the memory
+        m_workbook.reset(workbook_new_opt(path.toUtf8().constData(), &options));
+    }
+
+    bool begin(const std::vector<Column>& columns) override {
+        if (!m_workbook) {
+            return false;
+        }
+        m_columns = columns;
+        m_bold = workbook_add_format(m_workbook.get());
+        format_set_bold(m_bold);
+        m_time = workbook_add_format(m_workbook.get());
+        format_set_num_format(m_time, "yyyy-mm-dd hh:mm:ss.000");
+        for (const Column& column : columns) {
+            lxw_format* const format = workbook_add_format(m_workbook.get());
+            const std::string zeros(static_cast<std::size_t>(column.decimals), '0');
+            format_set_num_format(format, column.decimals > 0 ? ("0." + zeros).c_str() : "0");
+            m_formats.push_back(format);
+        }
+        return addDataSheet();
+    }
+
+    bool addRow(qint64 wallMs, double seconds, std::span<const double> values) override {
+        if (m_row >= LXW_ROW_MAX && !addDataSheet()) {
+            return false;
+        }
+        keep(worksheet_write_number(m_sheet, m_row, 0, serialTime(wallMs), m_time));
+        keep(worksheet_write_number(m_sheet, m_row, 1, seconds, nullptr));
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            if (std::isfinite(values[i])) {
+                keep(worksheet_write_number(m_sheet, m_row, static_cast<lxw_col_t>(i + 2),
+                                            values[i], m_formats[i]));
+            }
+        }
+        ++m_row;
+        return m_error == LXW_NO_ERROR;
+    }
+
+    bool finish(const SessionInfo& info, const Counters& counters,
+                const std::vector<StoredEvent>& events) override {
+        addEvents(events);
+        addSummary(info, counters);
+        keep(workbook_close(m_workbook.release()));
+        return m_error == LXW_NO_ERROR;
+    }
+
+    [[nodiscard]] QString error() const override {
+        return m_error == LXW_NO_ERROR ? QStringLiteral("Cannot create the file")
+                                       : QString::fromUtf8(lxw_strerror(m_error));
+    }
+
+private:
+    struct Closer {
+        void operator()(lxw_workbook* workbook) const { lxw_workbook_free(workbook); }
+    };
+
+    void keep(lxw_error error) {
+        if (m_error == LXW_NO_ERROR) {
+            m_error = error;
+        }
+    }
+
+    /// Excel counts days from the end of 1899 and knows no time zones: local time is written.
+    static double serialTime(qint64 wallMs) {
+        const int offset = QDateTime::fromMSecsSinceEpoch(wallMs).offsetFromUtc();
+        return static_cast<double>(wallMs + qint64{offset} * 1000) / 86'400'000.0 + 25569.0;
+    }
+
+    /// A sheet has a limit of 1,048,576 rows; a longer session goes on in the next sheet.
+    bool addDataSheet() {
+        ++m_dataSheets;
+        const std::string name =
+            m_dataSheets == 1 ? "Data" : "Data " + std::to_string(m_dataSheets);
+        m_sheet = workbook_add_worksheet(m_workbook.get(), name.c_str());
+        if (m_sheet == nullptr) {
+            return false;
+        }
+        worksheet_set_column(m_sheet, 0, 0, 24, nullptr);
+        worksheet_set_column(m_sheet, 1, static_cast<lxw_col_t>(m_columns.size() + 1), 16, nullptr);
+        worksheet_freeze_panes(m_sheet, 1, 0);
+        keep(worksheet_write_string(m_sheet, 0, 0, "Time", m_bold));
+        keep(worksheet_write_string(m_sheet, 0, 1, "Seconds", m_bold));
+        for (std::size_t i = 0; i < m_columns.size(); ++i) {
+            keep(worksheet_write_string(m_sheet, 0, static_cast<lxw_col_t>(i + 2),
+                                        m_columns[i].title.toUtf8().constData(), m_bold));
+        }
+        m_row = 1;
+        return m_error == LXW_NO_ERROR;
+    }
+
+    void addEvents(const std::vector<StoredEvent>& events) {
+        lxw_worksheet* const sheet = workbook_add_worksheet(m_workbook.get(), "Events");
+        worksheet_set_column(sheet, 0, 0, 24, nullptr);
+        worksheet_set_column(sheet, 2, 2, 70, nullptr);
+        keep(worksheet_write_string(sheet, 0, 0, "Time", m_bold));
+        keep(worksheet_write_string(sheet, 0, 1, "Kind", m_bold));
+        keep(worksheet_write_string(sheet, 0, 2, "Text", m_bold));
+        lxw_row_t row = 1;
+        for (const StoredEvent& event : events) {
+            if (row >= LXW_ROW_MAX) {
+                break;
+            }
+            keep(worksheet_write_number(sheet, row, 0, serialTime(event.wallMs), m_time));
+            keep(worksheet_write_string(sheet, row, 1, event.kind.toUtf8().constData(), nullptr));
+            keep(worksheet_write_string(sheet, row, 2, event.text.toUtf8().constData(), nullptr));
+            ++row;
+        }
+    }
+
+    void addSummary(const SessionInfo& info, const Counters& counters) {
+        lxw_worksheet* const sheet = workbook_add_worksheet(m_workbook.get(), "Session");
+        worksheet_set_column(sheet, 0, 1, 32, nullptr);
+        lxw_row_t row = 0;
+        const auto text = [&](const char* name, const QString& value) {
+            keep(worksheet_write_string(sheet, row, 0, name, m_bold));
+            keep(worksheet_write_string(sheet, row++, 1, value.toUtf8().constData(), nullptr));
+        };
+        const auto number = [&](const char* name, auto value) {
+            keep(worksheet_write_string(sheet, row, 0, name, m_bold));
+            keep(worksheet_write_number(sheet, row++, 1, static_cast<double>(value), nullptr));
+        };
+        keep(worksheet_write_string(sheet, row, 0, "Started", m_bold));
+        keep(worksheet_write_number(sheet, row++, 1, serialTime(info.startedMs), m_time));
+        text("Source", info.source);
+        text("Packet format", info.formatName);
+        number("Length, s", std::chrono::duration<double>(info.length).count());
+        number("Bytes received", counters.bytesIn);
+        number("Good packets", counters.good);
+        number("Broken packets", counters.broken);
+        number("Lost packets", counters.lost);
+        text("Recording finished",
+             info.closed ? QStringLiteral("yes") : QStringLiteral("no, it was interrupted"));
+    }
+
+    std::unique_ptr<lxw_workbook, Closer> m_workbook;
+    // These belong to the workbook.
+    lxw_worksheet* m_sheet = nullptr;
+    lxw_format* m_bold = nullptr;
+    lxw_format* m_time = nullptr;
+    std::vector<lxw_format*> m_formats;
+    std::vector<Column> m_columns;
+    lxw_row_t m_row = 0;
+    int m_dataSheets = 0;
+    lxw_error m_error = LXW_NO_ERROR;
+};
+
+class Export {
+public:
+    Export(Database& database, SessionInfo info, const PacketFormat& format)
+        : m_database(database), m_info(std::move(info)), m_format(format), m_decoder(format) {}
+
+    ExportResult run(TableWriter& writer, bool ukrainian, const ExportProgress& progress) {
+        std::vector<Column> columns;
+        for (const Field& field : m_format.fields) {
+            QString title = QString::fromStdString(ukrainian ? field.labelUk : field.label);
+            if (!field.unit.empty()) {
+                title += QStringLiteral(", ") + QString::fromStdString(field.unit);
+            }
+            columns.push_back({title, field.decimals});
+        }
+        ExportResult result;
+        bool ok = writer.begin(columns);
+        qint64 lastId = 0;
+        for (bool more = true; ok && more;) {
+            const std::vector<Record> page = m_database.records(m_info.id, lastId, kPage);
+            more = page.size() == static_cast<std::size_t>(kPage);
+            for (const Record& record : page) {
+                decode(record);
+                lastId = record.id;
+            }
+            if (!more) {
+                m_decoder.restart(m_info.length, m_batch); // what is still waiting
+            }
+            ok = writeRows(writer, result.rows);
+            if (ok && !page.empty() && m_info.length.count() > 0 &&
+                !progress(std::min(1.0, static_cast<double>(page.back().at.count()) /
+                                            static_cast<double>(m_info.length.count())))) {
+                result.cancelled = true;
+                return result;
+            }
+        }
+        result.ok = ok && writer.finish(m_info, m_decoder.counters(), m_database.events(m_info.id));
+        if (!result.ok) {
+            result.error = writer.error();
+        }
+        return result;
+    }
+
+private:
+    void decode(const Record& record) {
+        switch (record.kind) {
+        case RecordKind::Received:
+            m_decoder.feed(record.at, viewOf(record.bytes), m_batch);
+            break;
+        case RecordKind::Restart:
+            m_decoder.restart(record.at, m_batch);
+            break;
+        case RecordKind::Sent:
+            break;
+        }
+    }
+
+    bool writeRows(TableWriter& writer, qint64& rows) {
+        const std::size_t width = m_format.fields.size();
+        bool ok = true;
+        for (std::size_t i = 0; ok && i < m_batch.times.size(); ++i) {
+            const Micros at = m_batch.times[i];
+            ok =
+                writer.addRow(m_info.startedMs +
+                                  std::chrono::duration_cast<std::chrono::milliseconds>(at).count(),
+                              std::chrono::duration<double>(at).count(),
+                              std::span(m_batch.values).subspan(i * width, width));
+            rows += ok ? 1 : 0;
+        }
+        m_batch.clear();
+        return ok;
+    }
+
+    Database& m_database;
+    SessionInfo m_info;
+    const PacketFormat& m_format;
+    Decoder m_decoder;
+    DecodedBatch m_batch;
+};
+
+ExportResult failure(const QString& error) {
+    ExportResult result;
+    result.error = error;
+    return result;
+}
+
+} // namespace
+
+ExportResult exportSession(const QString& databaseFile, qint64 session, const QString& target,
+                           bool ukrainianLabels, const ExportProgress& progress) {
+    Database database(databaseFile);
+    if (!database.open()) {
+        return failure(database.error());
+    }
+    const std::optional<SessionInfo> info = database.session(session);
+    if (!info) {
+        return failure(QStringLiteral("The recorded session was not found"));
+    }
+    const FormatResult format = parsePacketFormat(info->formatJson.toStdString());
+    if (const auto* error = std::get_if<FormatError>(&format)) {
+        return failure(QString::fromStdString(error->english()));
+    }
+
+    const QString part = target + QStringLiteral(".part");
+    ExportResult result;
+    {
+        std::unique_ptr<TableWriter> writer;
+        if (target.endsWith(QLatin1String(".xlsx"), Qt::CaseInsensitive)) {
+            writer = std::make_unique<XlsxWriter>(part);
+        } else {
+            writer = std::make_unique<CsvWriter>(part);
+        }
+        result = Export(database, *info, std::get<PacketFormat>(format))
+                     .run(*writer, ukrainianLabels, progress);
+    }
+    if (result.ok) {
+        std::error_code error;
+        std::filesystem::rename(QFileInfo(part).filesystemFilePath(),
+                                QFileInfo(target).filesystemFilePath(), error);
+        if (error) {
+            result.ok = false;
+            result.error = QString::fromLocal8Bit(error.message());
+        }
+    }
+    if (!result.ok) {
+        QFile::remove(part);
+    }
+    return result;
+}
+
+} // namespace ds

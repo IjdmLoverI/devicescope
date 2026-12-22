@@ -40,6 +40,7 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "DS_BUILD_FUZZERS": "ON",
+        "DS_BUILD_APP": "OFF",
         "DS_BUILD_TESTS": "OFF"
       }
     }
