@@ -15,8 +15,6 @@ namespace ds {
 
 namespace {
 
-/// Large numbers get more, see marginFor().
-constexpr double kLeastLeft = 62;
 constexpr double kMarkGap = 8;
 constexpr double kRight = 14;
 constexpr double kTop = 8;
@@ -93,7 +91,7 @@ double GraphWidget::Lane::y(double value) const {
     return area.bottom() - (value - low) / (high - low) * area.height();
 }
 
-GraphWidget::GraphWidget(QWidget* parent) : QWidget(parent), m_left(kLeastLeft) {
+GraphWidget::GraphWidget(QWidget* parent) : QWidget(parent) {
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setCursor(Qt::CrossCursor);

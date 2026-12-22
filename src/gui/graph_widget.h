@@ -60,6 +60,9 @@ protected:
     void focusInEvent(QFocusEvent* event) override;
 
 private:
+    /// Large numbers get more, see marginFor().
+    static constexpr double kLeastLeft = 62;
+
     struct Line {
         std::size_t field = 0;
         std::vector<HistoryPoint> points;
@@ -106,7 +109,7 @@ private:
     bool m_showFocus = false;
     int m_hiddenLanes = 0;
     /// The left margin of the last picture; the mouse uses the same one.
-    double m_left;
+    double m_left = kLeastLeft;
 };
 
 } // namespace ds
