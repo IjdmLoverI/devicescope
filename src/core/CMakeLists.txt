@@ -14,6 +14,7 @@ add_library(ds_core STATIC
     packet_format_loader.cpp
     port_match.cpp port_match.h
     sequence_tracker.cpp sequence_tracker.h
+    session_clock.cpp session_clock.h
     stream_parser.cpp stream_parser.h
 )
 target_compile_features(ds_core PUBLIC cxx_std_20)

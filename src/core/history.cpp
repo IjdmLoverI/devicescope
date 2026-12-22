@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ds {
 
@@ -50,15 +51,21 @@ void History::add(Micros at, std::span<const double> values) {
     if (m_samples.size > 0) {
         at = std::max(at, m_samples.time(m_samples.size - 1));
     }
-    std::ranges::copy(values, m_samples.append(at).begin());
+    // An infinite value has no place on a scale. As "not a number" it leaves the values around it,
+    // and the lowest and the highest of its slot, as they are.
+    m_clean.assign(values.begin(), values.end());
+    for (double& value : m_clean) {
+        value = std::isfinite(value) ? value : std::numeric_limits<double>::quiet_NaN();
+    }
+    std::ranges::copy(m_clean, m_samples.append(at).begin());
 
     const Micros slot = at - at % kSlot;
     const bool fresh = m_slots.size == 0 || m_slots.time(m_slots.size - 1) != slot;
     const std::span<double> cells = fresh ? m_slots.append(slot) : m_slots.last();
     for (std::size_t i = 0; i < m_fields; ++i) {
         // fmin and fmax skip "not a number" when the other value is good.
-        cells[2 * i] = fresh ? values[i] : std::fmin(cells[2 * i], values[i]);
-        cells[2 * i + 1] = fresh ? values[i] : std::fmax(cells[2 * i + 1], values[i]);
+        cells[2 * i] = fresh ? m_clean[i] : std::fmin(cells[2 * i], m_clean[i]);
+        cells[2 * i + 1] = fresh ? m_clean[i] : std::fmax(cells[2 * i + 1], m_clean[i]);
     }
 }
 

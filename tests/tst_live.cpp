@@ -7,6 +7,8 @@
 #include <QtTest>
 
 #include <cmath>
+#include <ctime>
+#include <limits>
 #include <thread>
 
 using namespace ds;
@@ -39,7 +41,10 @@ private slots:
     void quietLineEndsUnfinishedPacket();
     void liveAndReplayGiveTheSame();
     void restartIsNotALoss();
+    void restartAfterSilenceKeepsTheTimes();
     void limitEventsDoNotRepeat();
+    void limitOfZeroDoesNotRepeatEvents_data();
+    void limitOfZeroDoesNotRepeatEvents();
     void longEntriesAreCut();
 
     void historyKeepsMemoryLimit();
@@ -47,6 +52,10 @@ private slots:
     void historyJoinsPointsToColumns();
     void historySkipsNotANumber();
 
+    void infiniteValueDoesNotSpoilItsNeighbours();
+
+    void sleepOfTheComputerIsCounted();
+    void stoppedSessionStandsStill();
     void storeNumbersLogEntries();
     void storeKeepsMemoryLimit();
     void storeMeasuresRate();
@@ -144,6 +153,47 @@ void TestLive::restartIsNotALoss() {
     QCOMPARE(decoder.counters().broken, 1U);
 }
 
+/// Export and replay have no timer that calls idle(). A packet that was held back before a long
+/// silence must still get the time that the live view gave it.
+void TestLive::restartAfterSilenceKeepsTheTimes() {
+    Decoder decoder(testFormat());
+    DecodedBatch batch;
+    Bytes held{0xAA, 0x55, 60}; // a false start that asks for more than ever comes
+    const Bytes good = packet(1, 5);
+    held.insert(held.end(), good.begin(), good.end());
+    decoder.feed(1s, held, batch);
+    QCOMPARE(batch.times.size(), 0U);
+    decoder.restart(2h, batch);
+    QCOMPARE(batch.times, (std::vector<Micros>{1s + Decoder::kQuiet}));
+}
+
+/// Two percent of a limit of zero is nothing, so the value needs another margin.
+void TestLive::limitOfZeroDoesNotRepeatEvents_data() {
+    QTest::addColumn<QByteArray>("limit");
+    QTest::newRow("min") << QByteArray("\"min\": 0");
+    QTest::newRow("max") << QByteArray("\"max\": 0");
+}
+
+void TestLive::limitOfZeroDoesNotRepeatEvents() {
+    QFETCH(QByteArray, limit);
+    const auto format = std::get<PacketFormat>(parsePacketFormat(
+        R"({ "name": "z", "byteOrder": "big", "start": "01",
+             "fields": [ { "name": "v", "type": "i16", "scale": 0.01, )" +
+        limit.toStdString() + " } ] }"));
+    Decoder decoder(format);
+    DecodedBatch batch;
+    for (int i = 0; i < 200; ++i) {
+        const double value = i % 2 == 0 ? -0.01 : 0.01; // trembles by the last digit
+        decoder.feed(Micros(i), encodePacket(format, std::vector<double>{value}), batch);
+    }
+    QCOMPARE(batch.limits.size(), 1U);
+    // A real change of the value still ends the alarm.
+    const double normal = limit.contains("min") ? 5 : -5;
+    decoder.feed(1s, encodePacket(format, std::vector<double>{normal}), batch);
+    QCOMPARE(batch.limits.size(), 2U);
+    QVERIFY(batch.limits[1].state == LimitState::Normal);
+}
+
 void TestLive::limitEventsDoNotRepeat() {
     Decoder decoder(testFormat());
     DecodedBatch batch;
@@ -228,6 +278,74 @@ void TestLive::historySkipsNotANumber() {
     }
     const auto points = history.read(0, 0ms, 10ms, 100);
     QCOMPARE(points.size(), 2U);
+}
+
+void TestLive::infiniteValueDoesNotSpoilItsNeighbours() {
+    History history(1, 5, 100);
+    const double infinity = std::numeric_limits<double>::infinity();
+    for (int i = 0; i < 10;
+         ++i) { // the samples of the first ones are gone, only their slot is left
+        const double value = i == 3 ? infinity : i == 4 ? -infinity : 20.0 + i;
+        history.add(std::chrono::milliseconds(i), std::span(&value, 1));
+    }
+    const auto points = history.read(0, 0ms, 1s, 100);
+    QVERIFY(!points.empty());
+    QCOMPARE(points.front().low, 20.0);
+    QCOMPARE(points.front().high, 29.0);
+
+    LiveStore store(testFormat(), 0);
+    DecodedBatch batch;
+    batch.times = {1s, 2s, 3s};
+    batch.values = {1, 5, 2, infinity, 3, 7};
+    store.apply(batch, {});
+    const FieldState field = store.status().fields[1];
+    QCOMPARE(field.lowest, 5.0);
+    QCOMPARE(field.highest, 7.0);
+}
+
+namespace {
+
+std::chrono::nanoseconds fakeTime{0};
+std::chrono::nanoseconds fakeClock() {
+    return fakeTime;
+}
+
+} // namespace
+
+/// A clock that counts the sleep of the computer, unlike std::chrono::steady_clock on Linux.
+void TestLive::sleepOfTheComputerIsCounted() {
+    fakeTime = 5s;
+    LiveStore store(testFormat(), 1'000'000, &fakeClock);
+    fakeTime += 1h;
+    QVERIFY(store.now() == 1h);
+    fakeTime += 2h; // the lid is closed; a steady clock would stand still here
+    QCOMPARE(store.wallMsAt(store.now()), 1'000'000 + 3 * 3'600'000);
+#ifdef Q_OS_LINUX
+    timespec expected{};
+    QCOMPARE(clock_gettime(CLOCK_BOOTTIME, &expected), 0);
+    const auto difference = sessionClock() - std::chrono::seconds(expected.tv_sec) -
+                            std::chrono::nanoseconds(expected.tv_nsec);
+    QVERIFY(difference >= 0ns && difference < 1s);
+#endif
+}
+
+void TestLive::stoppedSessionStandsStill() {
+    fakeTime = 0s;
+    LiveStore store(testFormat(), 0, &fakeClock);
+    store.setState(LinkState::Connected);
+    Counters counters;
+    for (int i = 0; i < 20; ++i) {
+        fakeTime += 100ms;
+        counters.good += 10;
+        store.apply({}, counters);
+    }
+    QVERIFY(store.status().packetsPerSecond > 50);
+    store.setState(LinkState::Stopped);
+    fakeTime += 40s;
+    QVERIFY(store.now() == 2s);
+    QCOMPARE(store.status().packetsPerSecond, 0.0); // and not the last rate for ever
+    store.setState(LinkState::Stopped);             // the worker says it once more
+    QVERIFY(store.now() == 2s);
 }
 
 void TestLive::storeNumbersLogEntries() {

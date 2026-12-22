@@ -124,6 +124,9 @@ void TestBytes::doesNotCountRestartAsLoss() {
     const SequenceTracker far = tracked(4, {500'000, 0, 0, 900'000});
     QCOMPARE(far.lost(), 0U);
     QCOMPARE(far.jumps(), 3U);
+    // With one byte a restart from a high number looks exactly like a loss. This is a known limit,
+    // named in the README; see there before changing the number.
+    QCOMPARE(tracked(1, {199, 200, 0, 1, 2}).lost(), 55U);
     // A restart after only a few packets is a small step back.
     const SequenceTracker near = tracked(2, {48, 49, 50, 0, 1, 2, 4});
     QCOMPARE(near.lost(), 1U); // the 3, and nothing for the restart

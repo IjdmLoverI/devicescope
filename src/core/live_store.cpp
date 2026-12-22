@@ -5,14 +5,17 @@
 
 namespace ds {
 
-LiveStore::LiveStore(PacketFormat format, std::int64_t wallStartMs)
-    : m_format(std::move(format)), m_wallStartMs(wallStartMs), m_history(m_format.fields.size()) {
+LiveStore::LiveStore(PacketFormat format, std::int64_t wallStartMs, SessionClock clock)
+    : m_format(std::move(format)), m_wallStartMs(wallStartMs), m_clock(clock),
+      m_history(m_format.fields.size()) {
     m_status.fields.resize(m_format.fields.size());
 }
 
 Micros LiveStore::nowLocked() const {
-    return m_recordedTime ? *m_recordedTime
-                          : std::chrono::duration_cast<Micros>(Clock::now() - m_start);
+    if (m_recordedTime) {
+        return *m_recordedTime;
+    }
+    return m_stoppedAt ? *m_stoppedAt : std::chrono::duration_cast<Micros>(m_clock() - m_start);
 }
 
 Micros LiveStore::now() const {
@@ -44,6 +47,10 @@ void LiveStore::apply(const DecodedBatch& batch, const Counters& counters) {
         for (std::size_t j = 0; j < width; ++j) {
             FieldState& field = m_status.fields[j];
             const double value = values[j];
+            field.value = value;
+            if (!std::isfinite(value)) { // one 1/0 must not spoil the range for the whole session
+                continue;
+            }
             field.lowest = field.known ? std::fmin(field.lowest, value) : value;
             field.highest = field.known ? std::fmax(field.highest, value) : value;
             field.value = value;
@@ -112,6 +119,9 @@ std::vector<CommandRecord> LiveStore::commands() const {
 void LiveStore::setState(LinkState state, Message detail, int attempt,
                          std::chrono::milliseconds untilRetry) {
     const std::scoped_lock lock(m_mutex);
+    if (state == LinkState::Stopped && !m_stoppedAt) { // the worker reports the stop once more
+        m_stoppedAt = nowLocked();
+    }
     m_status.state = state;
     m_status.detail = std::move(detail);
     m_status.attempt = attempt;
@@ -125,6 +135,11 @@ LiveStatus LiveStore::status() const {
         result.untilRetry = std::max(
             std::chrono::milliseconds(0),
             std::chrono::duration_cast<std::chrono::milliseconds>(m_retryAt - Clock::now()));
+    }
+    if (result.state == LinkState::Stopped) { // its clock stands still and would keep the last rate
+        result.packetsPerSecond = 0;
+        result.bytesPerSecond = 0;
+        return result;
     }
     // Only whole slots: the current one is still filling and would show too little.
     const std::int64_t current = nowLocked() / kRateSlot;

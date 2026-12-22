@@ -82,6 +82,9 @@ private:
     std::optional<std::size_t> m_number;
     SequenceTracker m_tracker;
     std::vector<LimitState> m_limits;
+    /// The smallest and the largest value of every field, see checkLimit().
+    std::vector<double> m_lowest;
+    std::vector<double> m_highest;
     Counters m_counters;
     Micros m_lastAt{0};
 };

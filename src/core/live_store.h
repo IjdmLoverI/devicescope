@@ -2,6 +2,7 @@
 
 #include "core/command.h"
 #include "core/history.h"
+#include "core/session_clock.h"
 
 #include <array>
 #include <deque>
@@ -72,7 +73,7 @@ public:
     static constexpr std::size_t kEvents = 2'000;
     static constexpr std::size_t kCommands = 200;
 
-    LiveStore(PacketFormat format, std::int64_t wallStartMs);
+    LiveStore(PacketFormat format, std::int64_t wallStartMs, SessionClock clock = &sessionClock);
 
     [[nodiscard]] const PacketFormat& format() const noexcept { return m_format; }
 
@@ -120,13 +121,16 @@ private:
 
     const PacketFormat m_format;
     const std::int64_t m_wallStartMs;
-    const Clock::time_point m_start = Clock::now();
+    const SessionClock m_clock;
+    const std::chrono::nanoseconds m_start = m_clock();
 
     mutable std::mutex m_mutex;
     History m_history;
     LiveStatus m_status;
     Clock::time_point m_retryAt;
     std::optional<Micros> m_recordedTime;
+    /// The session is over and its clock stands still, so the graph stays where it was.
+    std::optional<Micros> m_stoppedAt;
     std::array<RateSlot, kRateSlots> m_rates{};
     std::deque<LogEntry> m_log;
     std::uint64_t m_logCount = 0;

@@ -63,6 +63,8 @@ private:
     Ring m_samples;
     /// Two cells for a field: the lowest and the highest value.
     Ring m_slots;
+    /// Used by add(); a member to avoid allocations.
+    std::vector<double> m_clean;
 };
 
 } // namespace ds

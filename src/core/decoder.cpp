@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace ds {
 
@@ -16,11 +17,16 @@ LogEntry logEntry(Micros at, LogKind kind, ByteView bytes,
     return {at, kind, reason, Bytes(bytes.begin(), bytes.end()), bytes.size()};
 }
 
-double returnMargin(const Field& field) {
+/// `span` is the difference between the largest and the smallest value so far.
+double returnMargin(const Field& field, double span) {
     if (field.min && field.max) {
         return (*field.max - *field.min) * kReturnPart;
     }
-    return std::abs(field.min.value_or(field.max.value_or(0))) * kReturnPart;
+    // With one limit there is no range, and two percent of a limit of zero is nothing. So the
+    // value has to come back by a little more than the last digit on the screen as well.
+    const double limit = std::abs(field.min.value_or(field.max.value_or(0)));
+    const double digit = 1.5 * std::pow(10.0, -field.decimals);
+    return std::max({limit * kReturnPart, span * kReturnPart, digit});
 }
 
 } // namespace
@@ -74,7 +80,9 @@ private:
 Decoder::Decoder(const PacketFormat& format)
     : m_parser(format), m_number(format.sequenceIndex()),
       m_tracker(m_number ? fieldSize(format.fields[*m_number].type) : 1),
-      m_limits(format.fields.size(), LimitState::Normal) {}
+      m_limits(format.fields.size(), LimitState::Normal),
+      m_lowest(format.fields.size(), std::numeric_limits<double>::infinity()),
+      m_highest(format.fields.size(), -std::numeric_limits<double>::infinity()) {}
 
 void Decoder::feed(Micros at, ByteView bytes, DecodedBatch& out) {
     idle(at, out);
@@ -91,6 +99,7 @@ void Decoder::idle(Micros now, DecodedBatch& out) {
 }
 
 void Decoder::restart(Micros at, DecodedBatch& out) {
+    idle(at, out); // a long quiet time before the end gives the same times as in the live view
     flush(at, out);
     m_tracker.reset();
 }
@@ -111,7 +120,11 @@ void Decoder::checkLimit(std::size_t index, double value, Micros at, DecodedBatc
         return;
     }
     LimitState& state = m_limits[index];
-    const double margin = returnMargin(field);
+    if (std::isfinite(value)) {
+        m_lowest[index] = std::fmin(m_lowest[index], value);
+        m_highest[index] = std::fmax(m_highest[index], value);
+    }
+    const double margin = returnMargin(field, m_highest[index] - m_lowest[index]);
     const bool tooLow =
         field.min && value < *field.min + (state == LimitState::Below ? margin : 0.0);
     const bool tooHigh =
