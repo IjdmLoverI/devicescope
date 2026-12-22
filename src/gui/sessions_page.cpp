@@ -210,10 +210,10 @@ void SessionsPage::exportTo(const QString& target) {
     m_message->setFullText({});
     updateButtons();
     const auto progress = [page = QPointer<SessionsPage>(this), stop = m_stopExport,
-                           last = std::make_shared<int>(-1)](double part) {
+                           last = -1](double part) mutable {
         const int percent = static_cast<int>(part * 100);
-        if (percent != *last) {
-            *last = percent;
+        if (percent != last) {
+            last = percent;
             QMetaObject::invokeMethod(
                 qApp,
                 [page, percent] {

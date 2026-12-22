@@ -1,5 +1,11 @@
 find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
 
+# With GCC the macros QTRY_... of Qt 6.8 themselves give this warning.
+add_library(ds_test_warnings INTERFACE)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+    target_compile_options(ds_test_warnings INTERFACE -Wno-conversion)
+endif()
+
 # One program per file: a crash in one does not hide the results of the others.
 function(ds_add_test name)
     cmake_parse_arguments(ARG "" "TIMEOUT" "LIBS" ${ARGN})
@@ -7,7 +13,7 @@ function(ds_add_test name)
         set(ARG_TIMEOUT 60)
     endif()
     add_executable(${name} ${name}.cpp)
-    target_link_libraries(${name} PRIVATE Qt6::Test ds_warnings ${ARG_LIBS})
+    target_link_libraries(${name} PRIVATE Qt6::Test ds_warnings ds_test_warnings ${ARG_LIBS})
     target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_definitions(${name} PRIVATE
         DS_FORMATS_DIR="${PROJECT_SOURCE_DIR}/formats")

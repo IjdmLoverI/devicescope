@@ -44,7 +44,7 @@ bool sameSecret(std::string_view given, std::string_view expected) {
     if (given.size() != expected.size()) {
         return false;
     }
-    unsigned difference = 0;
+    int difference = 0;
     for (std::size_t i = 0; i < given.size(); ++i) {
         difference |=
             static_cast<unsigned char>(given[i]) ^ static_cast<unsigned char>(expected[i]);

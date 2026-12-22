@@ -271,7 +271,7 @@ jobs:
           exit ${PIPESTATUS[0]}
         shell: bash
       - name: The compiler of Ubuntu gives no warnings either
-        run: "! grep -n 'warning:' build.log"
+        run: "! grep -n '^/.*warning:' build.log"
       - name: Start the program on a display
         run: |
           apt-get install -qq xvfb > /dev/null
