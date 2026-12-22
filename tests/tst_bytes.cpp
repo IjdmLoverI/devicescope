@@ -20,6 +20,7 @@ private slots:
     void matchesPublishedChecksums();
     void countsLostPackets();
     void doesNotCountRestartAsLoss();
+    void swappedPacketsAreNotLost();
     void forgetsNumberAfterReconnect();
 };
 
@@ -99,31 +100,65 @@ void TestBytes::matchesPublishedChecksums() {
     QCOMPARE(checksum(*kind, asBytes("123456789")), expected);
 }
 
+namespace {
+
+/// Gives all the numbers to a new tracker.
+SequenceTracker tracked(std::size_t bytes, std::initializer_list<std::uint64_t> numbers) {
+    SequenceTracker tracker(bytes);
+    for (const std::uint64_t number : numbers) {
+        tracker.next(number);
+    }
+    return tracker;
+}
+
+} // namespace
+
 void TestBytes::countsLostPackets() {
-    SequenceTracker tracker(1);
-    QCOMPARE(tracker.next(253), 0U);
-    QCOMPARE(tracker.next(254), 0U);
-    QCOMPARE(tracker.next(2), 3U); // 255, 0 and 1 are missing, across the end of the byte
-    QCOMPARE(tracker.next(3), 0U);
-    QCOMPARE(tracker.lost(), 3U);
+    const SequenceTracker tracker = tracked(1, {253, 254, 2, 3}); // across the end of the byte
+    QCOMPARE(tracker.lost(), 3U);                                 // 255, 0 and 1
     QCOMPARE(tracker.jumps(), 0U);
 }
 
 void TestBytes::doesNotCountRestartAsLoss() {
-    SequenceTracker tracker(4);
-    tracker.next(500'000);
-    QCOMPARE(tracker.next(0), 0U);       // the device started again
-    QCOMPARE(tracker.next(0), 0U);       // the same packet twice
-    QCOMPARE(tracker.next(900'000), 0U); // too far to be a loss
-    QCOMPARE(tracker.lost(), 0U);
-    QCOMPARE(tracker.jumps(), 3U);
+    // The device started again; the same packet twice; too far to be a loss.
+    const SequenceTracker far = tracked(4, {500'000, 0, 0, 900'000});
+    QCOMPARE(far.lost(), 0U);
+    QCOMPARE(far.jumps(), 3U);
+    // A restart after only a few packets is a small step back.
+    const SequenceTracker near = tracked(2, {48, 49, 50, 0, 1, 2, 4});
+    QCOMPARE(near.lost(), 1U); // the 3, and nothing for the restart
+    QCOMPARE(near.jumps(), 1U);
+}
+
+void TestBytes::swappedPacketsAreNotLost() {
+    for (const auto& numbers : {std::initializer_list<std::uint64_t>{1, 2, 4, 3, 5, 6},
+                                std::initializer_list<std::uint64_t>{1, 5, 2, 4, 3, 6},
+                                std::initializer_list<std::uint64_t>{255, 1, 0, 2}}) {
+        const SequenceTracker tracker = tracked(1, numbers);
+        QCOMPARE(tracker.lost(), 0U);
+        QCOMPARE(tracker.jumps(), 0U);
+    }
+    // A repeated packet is not a loss either.
+    const SequenceTracker repeated = tracked(2, {1, 2, 3, 2, 4, 5, 5, 6});
+    QCOMPARE(repeated.lost(), 0U);
+    QCOMPARE(repeated.jumps(), 2U);
+    // One late, one really lost.
+    QCOMPARE(tracked(2, {1, 4, 2, 5, 6}).lost(), 1U);
+    // A number that was missing long ago is used again after the end of the byte.
+    SequenceTracker around(1);
+    for (int i = 0; i < 1000; ++i) {
+        if (i != 5) {
+            around.next(static_cast<std::uint64_t>(i % 256));
+        }
+    }
+    QCOMPARE(around.lost(), 1U);
 }
 
 void TestBytes::forgetsNumberAfterReconnect() {
     SequenceTracker tracker(2);
     tracker.next(10);
     tracker.reset();
-    QCOMPARE(tracker.next(200), 0U);
+    tracker.next(200);
     QCOMPARE(tracker.lost(), 0U);
 }
 

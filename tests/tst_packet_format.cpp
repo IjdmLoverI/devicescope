@@ -38,6 +38,8 @@ private slots:
     void readsAllSettings();
     void examplesAreCorrect_data();
     void examplesAreCorrect();
+    void guessesDigits_data();
+    void guessesDigits();
     void encodesAndReadsEveryType_data();
     void encodesAndReadsEveryType();
     void stopsAtTheLimitsOfTheType();
@@ -72,7 +74,7 @@ void TestPacketFormat::readsAllSettings() {
     QCOMPARE(format.fields[1].labelUk, std::string("Б"));
     QCOMPARE(format.fields[1].decimals, 3);
     QCOMPARE(format.fields[2].labelUk, std::string("C text"));
-    QCOMPARE(format.fields[2].decimals, 1);
+    QCOMPARE(format.fields[2].decimals, 2);
     QCOMPARE(format.fields[2].position, 5U);
     QCOMPARE(format.fields[2].min.value(), 1.0);
     QVERIFY(format.checksum.order == ByteOrder::Little);
@@ -97,6 +99,33 @@ void TestPacketFormat::examplesAreCorrect() {
     const auto& format = std::get<PacketFormat>(result);
     QVERIFY(format.sequenceIndex().has_value());
     QVERIFY(!format.sourceText.empty());
+}
+
+void TestPacketFormat::guessesDigits_data() {
+    QTest::addColumn<QByteArray>("numbers");
+    QTest::addColumn<int>("digits");
+    const auto add = [](const char* numbers, int digits) {
+        QTest::newRow(numbers) << QByteArray(numbers) << digits;
+    };
+    add("\"scale\": 1", 0);
+    add("\"scale\": 10", 0);
+    add("\"scale\": 0.25", 2);
+    add("\"scale\": 1.5", 1);
+    add("\"scale\": -0.001", 3);
+    add("\"scale\": 0.00390625", 6);
+    add("\"scale\": 2, \"offset\": -273.15", 2);
+    add("\"scale\": 0.25, \"decimals\": 0", 0);
+}
+
+void TestPacketFormat::guessesDigits() {
+    QFETCH(QByteArray, numbers);
+    QFETCH(int, digits);
+    const FormatResult result = parsePacketFormat(
+        R"({ "name": "x", "start": "01", "byteOrder": "big",
+             "fields": [ { "name": "a", "type": "i16", )" +
+        numbers.toStdString() + " } ] }");
+    QVERIFY(std::holds_alternative<PacketFormat>(result));
+    QCOMPARE(std::get<PacketFormat>(result).fields[0].decimals, digits);
 }
 
 void TestPacketFormat::encodesAndReadsEveryType_data() {
@@ -162,6 +191,8 @@ void TestPacketFormat::reportsMistakes_data() {
     add("unknown setting", changed("\"max\": 100", "\"most\": 100"),
         "line 5, column 29, length.most: Unknown setting \"most\". Allowed here: type, counts, "
         "max");
+    add("no longest packet", changed("\"type\": \"u8\", \"max\": 100", "\"type\": \"u8\""),
+        "line 5, column 13, length: The setting \"max\" is missing");
     add("missing setting", changed("\"start\": \"AA 55\",", ""),
         "line 1, column 1: The setting \"start\" is missing");
     add("bad type", changed("\"i16\"", "\"int16\""),

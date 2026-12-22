@@ -94,6 +94,19 @@ std::string shortNumber(double value) {
     return {buffer.data(), end.ptr};
 }
 
+/// Digits after the point that a number has: 0.25 needs two, 1.5 needs one, 10 needs none.
+int decimalsOf(double value) {
+    constexpr int kMost = 6; // 1/3 has no end
+    double scaled = std::abs(value);
+    for (int digits = 0; digits < kMost; ++digits) {
+        if (std::abs(scaled - std::round(scaled)) <= scaled * 1e-9) {
+            return digits;
+        }
+        scaled *= 10;
+    }
+    return kMost;
+}
+
 bool isFraction(FieldType type) {
     return type == FieldType::F32 || type == FieldType::F64;
 }
@@ -280,10 +293,8 @@ void Reader::readNumbers(const Json& object, const std::string& path, Field& res
         result.decimals = static_cast<int>(count(*decimals, join(path, "decimals"), 0, 9));
     } else if (isFraction(result.type)) {
         result.decimals = 3;
-    } else if (std::abs(result.scale) < 1) {
-        // A scale of 0.01 needs two digits, 0.5 needs one.
-        result.decimals =
-            std::clamp(static_cast<int>(std::ceil(-std::log10(std::abs(result.scale)))), 0, 9);
+    } else {
+        result.decimals = std::max(decimalsOf(result.scale), decimalsOf(result.offset));
     }
     if (const auto min = object.find("min"); min != object.end()) {
         result.min = number(*min, join(path, "min"));
@@ -368,10 +379,10 @@ LengthField Reader::length(const Json& value, std::size_t fieldsSize) const {
             fail(*counts, "length.counts", Message(kUnknownValue, {name, "payload, packet"}));
         }
     }
-    result.maxPayload = fieldsSize;
-    if (const auto max = value.find("max"); max != value.end()) {
-        result.maxPayload = count(*max, "length.max", fieldsSize, kMaxPayload);
-    }
+    // No default: with a small one the longer packets of a newer device would all look broken, and
+    // with a large one a damaged length could hold back many good packets.
+    result.maxPayload =
+        count(required(value, "length", "max"), "length.max", fieldsSize, kMaxPayload);
     return result;
 }
 
