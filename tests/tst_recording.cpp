@@ -9,6 +9,11 @@
 #include <cstdio>
 #include <semaphore>
 
+#ifdef Q_OS_LINUX
+#include <csignal>
+#include <sys/resource.h>
+#endif
+
 using namespace ds;
 using namespace std::chrono_literals;
 
@@ -117,6 +122,8 @@ private slots:
     void exportKeepsWholeValues_data();
     void exportKeepsWholeValues();
     void headingsAreNotFormulas();
+    void longEventTextDoesNotSpoilTheWorkbook();
+    void fullTemporaryFolder();
     void damagedFileIsNotAShortSession();
     void damagedListIsAnError();
     void waitsForTheLastPortion();
@@ -626,6 +633,46 @@ void TestRecording::headingsAreNotFormulas() {
     QCOMPARE(lines[0].trimmed(),
              QByteArray("time,seconds,\"'=HYPERLINK(\"\"http://x\"\")\",\"'+1, V\",'-1,'@x,"
                         "\"a\rb\",'\t=1,2-1"));
+}
+
+void TestRecording::longEventTextDoesNotSpoilTheWorkbook() {
+    qint64 id = 0;
+    {
+        Recorder recorder(m_file, infoFor(weather()), Micros(0));
+        recorder.add(Micros(0), RecordKind::Received, numbered(0));
+        recorder.addEvent({1s, 1'800'000'001'000, EventKind::Command,
+                           Message("%1", {std::string(40'000, 'a')})}); // a cell holds 32,767
+        recorder.waitUntilSaved();
+        id = recorder.status().session;
+    }
+    const ExportResult result = exportSession(m_file, id, path("a.xlsx"), false, noStop);
+    QVERIFY2(result.ok, qPrintable(result.error));
+}
+
+/// The rows of a workbook go through the temporary folder. When it is full, the library makes a
+/// damaged file and reports success.
+void TestRecording::fullTemporaryFolder() {
+#ifdef Q_OS_LINUX
+    const qint64 id = makeSession(30'000);
+    std::signal(SIGXFSZ, SIG_IGN);
+    rlimit before{};
+    QCOMPARE(getrlimit(RLIMIT_FSIZE, &before), 0);
+    rlimit small = before;
+    small.rlim_cur = 2'000'000; // the packed workbook would fit, its temporary files do not
+    QCOMPARE(setrlimit(RLIMIT_FSIZE, &small), 0);
+    const ExportResult result = exportSession(m_file, id, path("a.xlsx"), false, noStop);
+    QCOMPARE(setrlimit(RLIMIT_FSIZE, &before), 0);
+    QVERIFY(!result.ok);
+    QVERIFY(!result.partial);
+    QVERIFY2(result.error.contains(QLatin1String("temporary folder")), qPrintable(result.error));
+    QVERIFY(!QFile::exists(path("a.xlsx")));
+    // The same export with enough room.
+    const ExportResult again = exportSession(m_file, id, path("a.xlsx"), false, noStop);
+    QVERIFY2(again.ok, qPrintable(again.error));
+    QVERIFY(QFileInfo(path("a.xlsx")).size() < 2'000'000);
+#else
+    QSKIP("Limits the size of files, which only Linux can do for one process");
+#endif
 }
 
 void TestRecording::damagedFileIsNotAShortSession() {

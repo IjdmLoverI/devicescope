@@ -57,7 +57,8 @@ if(WIN32)
 endif()
 # The "dtoa" part writes numbers with a point in any locale; sprintf() would write a comma in some.
 add_library(ds_xlsxwriter STATIC ${zlib_sources} ${xlsxwriter_sources} ${minizip_sources}
-    ${xlsxwriter_SOURCE_DIR}/third_party/dtoa/emyg_dtoa.c)
+    ${xlsxwriter_SOURCE_DIR}/third_party/dtoa/emyg_dtoa.c
+    ${PROJECT_SOURCE_DIR}/src/engine/xlsx_checked_rewind.c)
 target_include_directories(ds_xlsxwriter SYSTEM
     PUBLIC ${xlsxwriter_SOURCE_DIR}/include
     PRIVATE ${zlib_SOURCE_DIR})
@@ -71,9 +72,19 @@ else()
     target_compile_definitions(ds_xlsxwriter PRIVATE HAVE_UNISTD_H)
     target_compile_options(ds_xlsxwriter PRIVATE -w)
 endif()
+# These two files read the temporary files back; the header makes them notice a full disk.
+set(rewind_header ${PROJECT_SOURCE_DIR}/src/engine/xlsx_checked_rewind.h)
+if(MSVC)
+    set(rewind_options /DDS_REPLACE_REWIND "/FI${rewind_header}")
+else()
+    set(rewind_options -DDS_REPLACE_REWIND -include ${rewind_header})
+endif()
+set_source_files_properties(${xlsxwriter_SOURCE_DIR}/src/worksheet.c
+    PROPERTIES COMPILE_OPTIONS "${rewind_options}")
 if(MINGW)
     # libxlsxwriter opens files by a UTF-16 name only with MSVC. Without this a folder with
     # Ukrainian letters does not work in local MinGW builds.
-    set_source_files_properties(${xlsxwriter_SOURCE_DIR}/src/packager.c
-        PROPERTIES COMPILE_OPTIONS "-U__MINGW32__")
+    list(APPEND rewind_options -U__MINGW32__)
 endif()
+set_source_files_properties(${xlsxwriter_SOURCE_DIR}/src/packager.c
+    PROPERTIES COMPILE_OPTIONS "${rewind_options}")

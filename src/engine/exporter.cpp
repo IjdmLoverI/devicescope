@@ -2,8 +2,10 @@
 
 #include "engine/database.h"
 #include "engine/source.h"
+#include "engine/xlsx_checked_rewind.h"
 
 #include <QDateTime>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 
@@ -26,7 +28,8 @@ struct Column {
     const Field* field = nullptr;
 };
 
-/// The whole value, not the digits that the screen shows: rounding belongs to the reader.
+/// The value as the program holds it, not the digits that the screen shows. A value is a `double`,
+/// so a 64-bit whole number above 2^53 is already rounded; the recording keeps its exact bytes.
 QByteArray exactNumber(const Field& field, double value) {
     std::array<char, 64> buffer{};
     char* const end = buffer.data() + buffer.size();
@@ -129,6 +132,7 @@ private:
 class XlsxWriter final : public TableWriter {
 public:
     explicit XlsxWriter(const QString& path) {
+        [[maybe_unused]] const int old = ds_take_rewind_failure();
         lxw_workbook_options options{};
         options.constant_memory = LXW_TRUE; // rows go to the disk, not to the memory
         m_workbook.reset(workbook_new_opt(path.toUtf8().constData(), &options));
@@ -174,10 +178,15 @@ public:
         addEvents(events);
         addSummary(info, counters, damage);
         keep(workbook_close(m_workbook.release()));
-        return m_error == LXW_NO_ERROR;
+        m_temporaryFailed = ds_take_rewind_failure() != 0;
+        return m_error == LXW_NO_ERROR && !m_temporaryFailed;
     }
 
     [[nodiscard]] QString error() const override {
+        if (m_temporaryFailed) {
+            return QStringLiteral("The temporary folder is full or cannot be written: ") +
+                   QDir::toNativeSeparators(QDir::tempPath());
+        }
         return m_error == LXW_NO_ERROR ? QStringLiteral("Cannot create the file")
                                        : QString::fromUtf8(lxw_strerror(m_error));
     }
@@ -191,6 +200,14 @@ private:
         if (m_error == LXW_NO_ERROR) {
             m_error = error;
         }
+    }
+
+    /// A cell of Excel holds 32,767 characters, and one longer text would spoil the whole file.
+    void writeText(lxw_worksheet* sheet, lxw_row_t row, lxw_col_t column, const QString& text) {
+        constexpr qsizetype kLongest = 32'000;
+        const QString kept =
+            text.size() > kLongest ? text.left(kLongest) + QStringLiteral(" (cut)") : text;
+        keep(worksheet_write_string(sheet, row, column, kept.toUtf8().constData(), nullptr));
     }
 
     /// Excel counts days from the end of 1899 and knows no time zones: local time is written.
@@ -234,8 +251,8 @@ private:
                 break;
             }
             keep(worksheet_write_number(sheet, row, 0, serialTime(event.wallMs), m_time));
-            keep(worksheet_write_string(sheet, row, 1, event.kind.toUtf8().constData(), nullptr));
-            keep(worksheet_write_string(sheet, row, 2, event.text.toUtf8().constData(), nullptr));
+            writeText(sheet, row, 1, event.kind);
+            writeText(sheet, row, 2, event.text);
             ++row;
         }
     }
@@ -246,7 +263,7 @@ private:
         lxw_row_t row = 0;
         const auto text = [&](const char* name, const QString& value) {
             keep(worksheet_write_string(sheet, row, 0, name, m_bold));
-            keep(worksheet_write_string(sheet, row++, 1, value.toUtf8().constData(), nullptr));
+            writeText(sheet, row++, 1, value);
         };
         const auto number = [&](const char* name, auto value) {
             keep(worksheet_write_string(sheet, row, 0, name, m_bold));
@@ -261,8 +278,7 @@ private:
         number("Good packets", counters.good);
         number("Broken packets", counters.broken);
         number("Lost packets", counters.lost);
-        text("Recording finished",
-             info.closed ? QStringLiteral("yes") : QStringLiteral("no, it was interrupted"));
+        text("Recording finished", info.closed ? QStringLiteral("yes") : QStringLiteral("no"));
         if (!damage.isEmpty()) {
             text("Partial export", QStringLiteral("The recording is damaged, the data after this "
                                                   "place is missing: ") +
@@ -280,6 +296,7 @@ private:
     lxw_row_t m_row = 0;
     int m_dataSheets = 0;
     lxw_error m_error = LXW_NO_ERROR;
+    bool m_temporaryFailed = false;
 };
 
 class Export {
