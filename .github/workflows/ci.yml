@@ -66,7 +66,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build libgl1-mesa-dev libxkbcommon-dev clang-tidy-18
+          sudo apt-get install -y -qq ninja-build libgl1-mesa-dev libxkbcommon-dev clang-tidy-18 fonts-dejavu-core
       - name: Build
         run: |
           cmake --preset asan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
@@ -93,7 +93,7 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build libudev-dev libfontconfig-dev libfreetype-dev
+          sudo apt-get install -y -qq ninja-build libudev-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
           # The sanitizer of this compiler does not work with more random address bits.
           sudo sysctl vm.mmap_rnd_bits=28
       # With the ready-made Qt the sanitizer cannot see the locks inside Qt and reports races that
@@ -135,7 +135,7 @@ jobs:
       - name: Build
         run: |
           cmake --preset tsan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
-            -DCMAKE_PREFIX_PATH="$HOME/qt-tsan" \
+            -DCMAKE_PREFIX_PATH="$HOME/qt-tsan" -DDS_WITH_TRANSLATIONS=OFF \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
           cmake --build --preset tsan
       - name: Test

@@ -110,7 +110,7 @@ std::optional<Bytes> ReplyMatcher::offerText(ByteView bytes) {
             }
             continue;
         }
-        const Bytes line = std::exchange(m_collected, {});
+        Bytes line = std::exchange(m_collected, {});
         if (line.empty()) {
             continue;
         }
@@ -119,9 +119,8 @@ std::optional<Bytes> ReplyMatcher::offerText(ByteView bytes) {
         }
         // Noise on the line may stick to the beginning of a good answer.
         if (!m_start.empty()) {
-            const auto found =
-                std::search(line.begin(), line.end(), m_start.begin(), m_start.end());
-            const Bytes rest(found, line.end());
+            const auto found = std::ranges::search(line, m_start).begin();
+            Bytes rest(found, line.end());
             if (!rest.empty() && lineStartsWith(rest, m_start)) {
                 return rest;
             }
@@ -134,8 +133,7 @@ std::optional<Bytes> ReplyMatcher::offerRaw(const LogEntry& entry) {
     m_lastAt = entry.at;
     m_collected.insert(m_collected.end(), entry.bytes.begin(), entry.bytes.end());
     if (!m_found) {
-        const auto found =
-            std::search(m_collected.begin(), m_collected.end(), m_start.begin(), m_start.end());
+        const auto found = std::ranges::search(m_collected, m_start).begin();
         if (found == m_collected.end()) {
             // Keep only what may be the beginning of the start.
             const std::size_t keep = std::min(m_collected.size(), m_start.size());

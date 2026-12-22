@@ -317,6 +317,9 @@ void TestWindow::stuckPortDoesNotFreezeTheWindow() {
 }
 
 void TestWindow::everythingIsTranslated() {
+    if (!QFile::exists(QStringLiteral(":/i18n/devicescope_uk.qm"))) {
+        QSKIP("Built without the translations");
+    }
     m_window->startDemo();
     QTRY_VERIFY(m_window->engine().store()->status().counters.good > 3);
     const auto texts = [this] {
