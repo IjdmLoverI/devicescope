@@ -73,7 +73,13 @@ private:
     [[nodiscard]] FieldType fieldType(const Json& value, const std::string& path) const;
 
     [[nodiscard]] Bytes startBytes(const Json& value) const;
-    void readLabel(const Json& object, const std::string& path, Field& result) const;
+    struct TwoTexts {
+        std::string en;
+        std::string uk;
+    };
+    /// A text, or an object with the same text in English and Ukrainian. No such key: empty.
+    [[nodiscard]] TwoTexts twoTexts(const Json& object, const std::string& path,
+                                    const char* key) const;
     void readRole(const Json& object, const std::string& path, Field& result) const;
     void readNumbers(const Json& object, const std::string& path, Field& result) const;
     [[nodiscard]] Field field(const Json& value, const std::string& path) const;
@@ -240,21 +246,25 @@ Bytes Reader::startBytes(const Json& value) const {
     return std::move(hex.bytes);
 }
 
-void Reader::readLabel(const Json& object, const std::string& path, Field& result) const {
-    result.label = result.name;
-    if (const auto label = object.find("label"); label != object.end()) {
-        const std::string at = join(path, "label");
-        if (label->is_object()) {
-            checkObject(*label, at, {"en", "uk"});
-            result.label = text(required(*label, at, "en"), join(at, "en"));
-            result.labelUk = optionalText(*label, at, "uk");
-        } else {
-            result.label = text(*label, at);
-        }
+Reader::TwoTexts Reader::twoTexts(const Json& object, const std::string& path,
+                                  const char* key) const {
+    TwoTexts result;
+    const auto value = object.find(key);
+    if (value == object.end()) {
+        return result;
     }
-    if (result.labelUk.empty()) {
-        result.labelUk = result.label;
+    const std::string at = join(path, key);
+    if (value->is_object()) {
+        checkObject(*value, at, {"en", "uk"});
+        result.en = text(required(*value, at, "en"), join(at, "en"));
+        result.uk = optionalText(*value, at, "uk");
+    } else {
+        result.en = text(*value, at);
     }
+    if (result.uk.empty()) {
+        result.uk = result.en;
+    }
+    return result;
 }
 
 void Reader::readRole(const Json& object, const std::string& path, Field& result) const {
@@ -320,8 +330,12 @@ Field Reader::field(const Json& value, const std::string& path) const {
         fail(name, join(path, "name"), Message(kEmptyName));
     }
     result.type = fieldType(required(value, path, "type"), join(path, "type"));
-    result.unit = optionalText(value, path, "unit");
-    readLabel(value, path, result);
+    TwoTexts unit = twoTexts(value, path, "unit");
+    result.unit = std::move(unit.en);
+    result.unitUk = std::move(unit.uk);
+    const TwoTexts label = twoTexts(value, path, "label");
+    result.label = label.en.empty() ? result.name : label.en;
+    result.labelUk = label.uk.empty() ? result.label : label.uk;
     readRole(value, path, result);
     readNumbers(value, path, result);
     return result;
@@ -422,7 +436,9 @@ PacketFormat Reader::read(const Json& root) const {
     PacketFormat format;
     format.sourceText = std::string(m_text);
     const Json& name = required(root, "", "name");
-    format.name = text(name, "name");
+    TwoTexts names = twoTexts(root, "", "name");
+    format.name = std::move(names.en);
+    format.nameUk = std::move(names.uk);
     if (format.name.empty()) {
         fail(name, "name", Message(kEmptyName));
     }

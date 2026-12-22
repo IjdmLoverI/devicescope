@@ -5,7 +5,7 @@ A packet description is a small JSON file. DeviceScope comes with three examples
 program shows the line, the column and the setting, for example:
 
 ```
-my-device.json. Line 8, column 32, fields[1].type: Unknown value "int16". Allowed: u8, i8, u16, ...
+my-device.json. Line 8, column 38, fields[1].type: Unknown value "int16". Allowed: u8, i8, u16, ...
 ```
 
 A packet is made of these parts, in this order:
@@ -31,8 +31,8 @@ A packet is made of these parts, in this order:
 
 | Setting | Meaning |
 | --- | --- |
-| `name` | Shown in the window. Required |
-| `description` | A note for people |
+| `name` | Shown in the window. A text, or `{ "en": "...", "uk": "..." }`. Required |
+| `description` | A note for people, shown as a hint in the Connect window |
 | `byteOrder` | `little` or `big`, for the length and the fields. Required |
 | `start` | 1 to 8 bytes in hex. Two or more make false starts rare. Required |
 | `length.type` | `u8`, `u16` or `u32` |
@@ -56,7 +56,7 @@ newer device with more of them keeps working.
 | `type` | `u8` `i8` `u16` `i16` `u32` `i32` `u64` `i64` `f32` `f64` `bool`. Required |
 | `label` | A text, or `{ "en": "...", "uk": "..." }` |
 | `scale`, `offset` | Shown value = number × scale + offset |
-| `unit` | Fields with the same unit share one scale on the graph |
-| `decimals` | Digits after the point on the screen; chosen from the scale when left out. Exports always keep the whole value |
+| `unit` | Like `label`. Fields with the same unit share one scale on the graph |
+| `decimals` | Digits after the point on the screen. When left out: three for `f32` and `f64`, otherwise as many as `scale` and `offset` have. Exports are not rounded to these digits; only whole numbers above 2^53 (about 9e15) are rounded, to about 16 digits |
 | `min`, `max` | The normal range. Leaving it gives a warning and an event in the recording |
 | `role` | `sequence` marks the packet number. It grows by one with every packet and lets the program count lost packets |

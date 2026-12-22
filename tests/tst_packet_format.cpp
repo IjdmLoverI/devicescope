@@ -51,11 +51,13 @@ private slots:
 
 void TestPacketFormat::readsAllSettings() {
     const FormatResult result = parsePacketFormat(R"({
-      "name": "Full", "description": "About", "byteOrder": "big", "start": "0x01 02",
+      "name": { "en": "Full", "uk": "Повний" }, "description": "About",
+      "byteOrder": "big", "start": "0x01 02",
       "length": { "type": "u16", "counts": "packet", "max": 40 },
       "fields": [
         { "name": "a", "type": "u8" },
-        { "name": "b", "type": "f32", "unit": "V", "label": { "en": "B en", "uk": "Б" } },
+        { "name": "b", "type": "f32", "unit": { "en": "V", "uk": "В" },
+          "label": { "en": "B en", "uk": "Б" } },
         { "name": "c", "type": "i16", "scale": 0.25, "offset": -3, "label": "C text",
           "min": 1, "max": 2 }
       ],
@@ -72,6 +74,10 @@ void TestPacketFormat::readsAllSettings() {
     QCOMPARE(format.fieldsSize(), 7U);
     QCOMPARE(format.fields[0].label, std::string("a"));
     QCOMPARE(format.fields[1].labelUk, std::string("Б"));
+    QCOMPARE(format.fields[1].unit, std::string("V"));
+    QCOMPARE(format.fields[1].unitUk, std::string("В"));
+    QCOMPARE(format.name, std::string("Full"));
+    QCOMPARE(format.nameUk, std::string("Повний"));
     QCOMPARE(format.fields[1].decimals, 3);
     QCOMPARE(format.fields[2].labelUk, std::string("C text"));
     QCOMPARE(format.fields[2].decimals, 2);

@@ -33,6 +33,7 @@ struct Field {
     double scale = 1.0;
     double offset = 0.0;
     std::string unit;
+    std::string unitUk;
     int decimals = 0;
     /// Normal range. A value outside it raises a limit event.
     std::optional<double> min;
@@ -40,6 +41,11 @@ struct Field {
     /// Place inside the payload, counted by the loader.
     std::size_t position = 0;
 };
+
+/// The field is shown as "yes" and "no". With a scale or an offset it is a number like any other.
+[[nodiscard]] inline bool isYesNo(const Field& field) noexcept {
+    return field.type == FieldType::Bool && field.scale == 1.0 && field.offset == 0.0;
+}
 
 enum class LengthCounts {
     /// Only the payload.
@@ -65,7 +71,9 @@ struct ChecksumRule {
 
 /// Packet = start bytes, optional length, payload with the fields, checksum.
 struct PacketFormat {
+    /// `nameUk` falls back to `name`.
     std::string name;
+    std::string nameUk;
     std::string description;
     ByteOrder order = ByteOrder::Little;
     Bytes start;
