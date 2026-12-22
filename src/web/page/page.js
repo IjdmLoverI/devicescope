@@ -8,7 +8,7 @@ const words = uk ? {
   yes: 'так', no: 'ні', minute: 'остання хвилина',
   stopped: 'не з\'єднано', connecting: 'з\'єднання', connected: 'з\'єднано', silent: 'мовчить',
   waiting: 'повторне з\'єднання', ended: 'відтворення завершено',
-  counters: (s) => `Добрих ${s.good} · битих ${s.broken} · втрачено ${s.lost} · ${s.rate} пакетів/с`,
+  counters: (s) => `Добрих ${s.good} · битих ${s.broken} · втрачено ${s.lost ?? '—'} · ${s.rate} пакетів/с`,
 } : {
   code: 'Access code (shown in the window of the program)', enter: 'Enter', wrong: 'Wrong code',
   many: 'Too many attempts. Wait a minute.', none: 'The program does not receive data yet.',
@@ -16,7 +16,7 @@ const words = uk ? {
   yes: 'yes', no: 'no', minute: 'last minute',
   stopped: 'not connected', connecting: 'connecting', connected: 'connected', silent: 'silent',
   waiting: 'reconnecting', ended: 'replay finished',
-  counters: (s) => `Good ${s.good} · broken ${s.broken} · lost ${s.lost} · ${s.rate} packets/s`,
+  counters: (s) => `Good ${s.good} · broken ${s.broken} · lost ${s.lost ?? '—'} · ${s.rate} packets/s`,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -29,6 +29,12 @@ let socket = null;
 let pause = 500;
 let chosen = 1;
 let last = null;
+// The program speaks twice a second. When it falls silent, the link is dead, although the browser
+// gives no error: the computer sleeps, or its Wi-Fi is gone.
+let heard = 0;
+const SILENCE = 5000;
+const local = (text) => (uk ? text.uk : text.en);
+const within = (ms) => (AbortSignal.timeout ? AbortSignal.timeout(ms) : undefined);
 
 function show(part) {
   for (const id of ['login', 'live', 'empty']) $(id).hidden = id !== part;
@@ -70,7 +76,7 @@ function render(state) {
   last = state;
   if (!state.fields.length) { show('empty'); setState(words[state.state], ''); return; }
   show('live');
-  $('device').textContent = state.device;
+  $('device').textContent = local(state.device);
   const mark = state.state === 'connected' ? 'good'
     : ['stopped', 'ended'].includes(state.state) ? '' : 'warning';
   setState(words[state.state], mark);
@@ -78,21 +84,18 @@ function render(state) {
   state.fields.forEach((field, i) => {
     const card = $('cards').children[i];
     const [name, value, unit] = card.children;
-    name.textContent = uk ? field.uk : field.en;
+    name.textContent = local(field);
     value.textContent = (field.limit > 0 ? '▲ ' : field.limit < 0 ? '▼ ' : '') + valueText(field);
-    unit.textContent = field.unit;
+    unit.textContent = local(field.unit);
     card.classList.toggle('alarm', field.limit !== 0);
-    card.setAttribute('aria-pressed', String(state.graph && state.graph.field === i));
+    card.setAttribute('aria-pressed', String(Boolean(state.graph) && state.graph.field === i));
   });
   $('counters').textContent = words.counters(state);
   draw();
 }
 
 function draw() {
-  if (!last || !last.graph || $('live').hidden) return;
-  const field = last.fields[last.graph.field];
-  $('graphTitle').textContent =
-    `${uk ? field.uk : field.en}${field.unit ? ', ' + field.unit : ''} · ${words.minute}`;
+  if (!last || $('live').hidden) return;
   const canvas = $('graph');
   const scale = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
@@ -101,6 +104,12 @@ function draw() {
   canvas.height = height * scale;
   const g = canvas.getContext('2d');
   g.scale(scale, scale);
+  $('graphTitle').textContent = '';
+  if (!last.graph) return; // the canvas is empty by now, the old device is not on it any more
+  const field = last.fields[last.graph.field];
+  const unitName = local(field.unit);
+  $('graphTitle').textContent =
+    `${local(field)}${unitName ? ', ' + unitName : ''} · ${words.minute}`;
   const css = getComputedStyle(document.documentElement);
   const points = last.graph.points.filter((p) => p[1] !== null);
   if (!points.length) return;
@@ -126,30 +135,51 @@ function draw() {
   g.lineWidth = 2;
   g.lineJoin = 'round';
   g.beginPath();
-  let before = null;
-  for (const [ago, bottom, top] of points) {
-    if (before === null || before - ago > 3) g.moveTo(x(ago), y(bottom));
-    else g.lineTo(x(ago), y(bottom));
+  // The same rule as in the window: a device that speaks once in ten seconds has no holes.
+  const usual = (points[0][0] - points[points.length - 1][0]) / Math.max(points.length - 1, 1);
+  const hole = Math.max(3, 4 * usual);
+  const alone = [];
+  points.forEach(([ago, bottom, top], i) => {
+    const joined = i > 0 && points[i - 1][0] - ago <= hole;
+    if (joined) g.lineTo(x(ago), y(bottom));
+    else g.moveTo(x(ago), y(bottom));
     if (top !== bottom) g.lineTo(x(ago), y(top));
-    before = ago;
-  }
+    const next = i + 1 < points.length && ago - points[i + 1][0] <= hole;
+    if (!joined && !next && top === bottom) alone.push([x(ago), y(top)]);
+  });
   g.stroke();
+  g.fillStyle = css.getPropertyValue('--accent');
+  for (const [across, down] of alone) {
+    g.beginPath(); g.arc(across, down, 3, 0, 2 * Math.PI); g.fill();
+  }
+}
+
+function lose() {
+  setState(words.lost, 'warning');
+  pause = Math.min(pause * 2, 10000);
+  setTimeout(begin, pause);
 }
 
 function connect() {
+  heard = Date.now();
   socket = new WebSocket(`ws://${location.host}/ws`);
   socket.onopen = () => { pause = 500; socket.send(`graph ${chosen}`); };
-  socket.onmessage = (event) => render(JSON.parse(event.data));
-  socket.onclose = () => {
-    setState(words.lost, 'warning');
-    pause = Math.min(pause * 2, 10000);
-    setTimeout(begin, pause);
-  };
+  socket.onmessage = (event) => { heard = Date.now(); render(JSON.parse(event.data)); };
+  socket.onclose = () => { socket = null; lose(); };
+}
+
+function checkSilence() {
+  if (!socket || Date.now() - heard < SILENCE) return;
+  // The end of a dead connection is reported much later and must not start a second one.
+  socket.onopen = socket.onmessage = socket.onclose = null;
+  socket.close();
+  socket = null;
+  lose();
 }
 
 async function begin() {
   try {
-    const answer = await fetch('session');
+    const answer = await fetch('session', { signal: within(3000) });
     const session = await answer.json();
     if (session.allowed && session.full) {
       setState(words.busy, 'warning');
@@ -161,18 +191,25 @@ async function begin() {
     setState('', '');
     $('code').focus();
   } catch {
-    setState(words.lost, 'warning');
-    pause = Math.min(pause * 2, 10000);
-    setTimeout(begin, pause);
+    lose();
   }
 }
 
 $('login').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const answer = await fetch('login', { method: 'POST', body: $('code').value.trim().toUpperCase() });
+  let answer;
+  try {
+    const body = $('code').value.trim().toUpperCase();
+    answer = await fetch('login', { method: 'POST', body, signal: within(5000) });
+  } catch {
+    $('loginError').textContent = words.lost; // the next press of the button tries again
+    return;
+  }
   if (answer.ok) { $('loginError').textContent = ''; show(''); connect(); return; }
   $('loginError').textContent = answer.status === 429 ? words.many : words.wrong;
 });
 
 window.addEventListener('resize', draw);
+setInterval(checkSilence, 1000);
+document.addEventListener('visibilitychange', checkSilence); // timers rest in a hidden page
 begin();

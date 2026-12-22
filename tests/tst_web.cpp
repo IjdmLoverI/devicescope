@@ -84,6 +84,10 @@ private slots:
     void stopsQuicklyWithViewers();
     void startsAgainAfterStop();
     void stateSurvivesStrangeData();
+    void graphNeverDisappears_data();
+    void graphNeverDisappears();
+    void unknownLossIsNotZero();
+    void scaledYesNoIsANumber();
     void codesAreRandom();
 
 private:
@@ -174,7 +178,7 @@ void TestWeb::networkNeedsTheCode() {
     QVERIFY(viewer.connect());
     std::string message;
     QVERIFY(viewer.read(message) == httplib::ws::Text);
-    QCOMPARE(Json::parse(message)["device"], "Weather station");
+    QCOMPARE(Json::parse(message)["device"]["en"], "Weather station");
 }
 
 void TestWeb::wrongCodesAreLimited() {
@@ -431,6 +435,52 @@ void TestWeb::stateSurvivesStrangeData() {
     QCOMPARE(state["fields"][2]["value"], 1e308);
     QVERIFY(Json::parse(stateJson(&store, 1000)).contains("fields")); // no such field
     QCOMPARE(Json::parse(stateJson(nullptr, 0))["state"], "stopped");
+}
+
+/// The viewer chose field 5, and then a device with fewer fields was connected.
+void TestWeb::graphNeverDisappears_data() {
+    QTest::addColumn<QByteArray>("fields");
+    QTest::addColumn<int>("shown");
+    QTest::newRow("number first") << QByteArray(R"({ "name": "n", "type": "u8",
+                                                     "role": "sequence" },
+                                                   { "name": "a", "type": "u8" })")
+                                  << 1;
+    QTest::newRow("one field") << QByteArray(R"({ "name": "a", "type": "u8" })") << 0;
+    QTest::newRow("only a number") << QByteArray(R"({ "name": "n", "type": "u8",
+                                                      "role": "sequence" })")
+                                   << 0;
+}
+
+void TestWeb::graphNeverDisappears() {
+    QFETCH(QByteArray, fields);
+    QFETCH(int, shown);
+    const FormatResult format =
+        parsePacketFormat(R"({ "name": "Few", "byteOrder": "big", "start": "01", "fields": [ )" +
+                          fields.toStdString() + " ] }");
+    QVERIFY(std::holds_alternative<PacketFormat>(format));
+    const LiveStore store(std::get<PacketFormat>(format), 0);
+    const Json state = Json::parse(stateJson(&store, 5));
+    QVERIFY(state.contains("graph"));
+    QCOMPARE(state["graph"]["field"].get<int>(), shown);
+}
+
+void TestWeb::unknownLossIsNotZero() {
+    const auto numbered = filledStore();
+    QVERIFY(Json::parse(stateJson(numbered.get(), 1))["lost"].is_number());
+    PacketFormat format = weather();
+    format.fields[0].role = FieldRole::Value;
+    const LiveStore store(format, 0);
+    QVERIFY(Json::parse(stateJson(&store, 1))["lost"].is_null());
+}
+
+/// The states 1 and 2 of a valve: the window shows a number, and the page must do the same.
+void TestWeb::scaledYesNoIsANumber() {
+    PacketFormat format = weather();
+    const LiveStore plain(format, 0);
+    QVERIFY(Json::parse(stateJson(&plain, 1))["fields"][5].contains("bool"));
+    format.fields[5].offset = 1;
+    const LiveStore scaled(format, 0);
+    QVERIFY(!Json::parse(stateJson(&scaled, 1))["fields"][5].contains("bool"));
 }
 
 void TestWeb::codesAreRandom() {

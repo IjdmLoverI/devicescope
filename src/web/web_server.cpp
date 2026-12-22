@@ -7,6 +7,7 @@
 #include <httplib.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <charconv>
@@ -109,10 +110,12 @@ std::string stateJson(const LiveStore* store, std::size_t graphField) {
     const PacketFormat& format = store->format();
     const LiveStatus status = store->status();
     root["state"] = stateName(status.state);
-    root["device"] = format.name;
+    root["device"] = {{"en", format.name}, {"uk", format.nameUk}};
     root["good"] = status.counters.good;
     root["broken"] = status.counters.broken;
-    root["lost"] = status.counters.lost;
+    // Without a packet number in the packets nobody can know it, and "0" would be a false promise.
+    root["lost"] =
+        format.sequenceIndex() ? nlohmann::json(status.counters.lost) : nlohmann::json(nullptr);
     root["rate"] = std::round(status.packetsPerSecond * 10) / 10;
     nlohmann::json fields = nlohmann::json::array();
     for (std::size_t i = 0; i < format.fields.size(); ++i) {
@@ -120,13 +123,13 @@ std::string stateJson(const LiveStore* store, std::size_t graphField) {
         const FieldState& now = status.fields[i];
         nlohmann::json item{{"en", field.label},
                             {"uk", field.labelUk},
-                            {"unit", field.unit},
+                            {"unit", {{"en", field.unit}, {"uk", field.unitUk}}},
                             {"decimals", field.decimals},
                             {"value", now.known ? valueJson(now.value) : nlohmann::json(nullptr)},
                             {"limit", now.limit == LimitState::Above   ? 1
                                       : now.limit == LimitState::Below ? -1
                                                                        : 0}};
-        if (field.type == FieldType::Bool) {
+        if (isYesNo(field)) {
             item["bool"] = true;
         }
         if (field.role == FieldRole::Sequence) {
@@ -135,6 +138,13 @@ std::string stateJson(const LiveStore* store, std::size_t graphField) {
         fields.push_back(std::move(item));
     }
     root["fields"] = std::move(fields);
+    if (graphField >= format.fields.size()) {
+        // The viewer chose the field of another device. Better the first value than nothing.
+        const auto first = std::ranges::find(format.fields, FieldRole::Value, &Field::role);
+        graphField = first != format.fields.end()
+                         ? static_cast<std::size_t>(first - format.fields.begin())
+                         : 0;
+    }
     if (graphField < format.fields.size()) {
         const Micros right = store->now();
         nlohmann::json points = nlohmann::json::array();
