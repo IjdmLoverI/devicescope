@@ -1,0 +1,6 @@
+foreach(target fuzz_stream_parser fuzz_packet_format)
+    add_executable(${target} ${target}.cpp)
+    target_link_libraries(${target} PRIVATE ds_core ds_warnings)
+    target_compile_options(${target} PRIVATE -fsanitize=fuzzer)
+    target_link_options(${target} PRIVATE -fsanitize=fuzzer)
+endforeach()
