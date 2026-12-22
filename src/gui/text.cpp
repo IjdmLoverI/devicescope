@@ -92,10 +92,10 @@ QString translated(const Message& message, const PacketFormat* format) {
             continue;
         }
         const std::string& argument = message.args[static_cast<std::size_t>(index)];
-        const std::string unit = field != nullptr ? " " + field->unit : std::string();
+        const std::string unit = " " + (field != nullptr ? field->unit : std::string());
         if (field != nullptr && argument == field->label) {
             result += fieldLabel(*field);
-        } else if (unit.size() > 1 && argument.ends_with(unit)) { // "41.20 hPa"
+        } else if (field != nullptr && unit.size() > 1 && argument.ends_with(unit)) { // "41 hPa"
             result += QString::fromStdString(argument.substr(0, argument.size() - unit.size())) +
                       QLatin1Char(' ') + unitText(*field);
         } else {
