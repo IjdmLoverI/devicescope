@@ -1,0 +1,20 @@
+{
+  "name": "Water tank",
+  "description": "Floating point values, a two byte length of the whole packet and CRC-32.",
+  "byteOrder": "little",
+  "start": "D5",
+  "length": { "type": "u16", "counts": "packet", "max": 256 },
+  "fields": [
+    { "name": "number", "type": "u32", "role": "sequence",
+      "label": { "en": "Packet number", "uk": "Номер пакета" } },
+    { "name": "level", "type": "f32", "unit": "m", "decimals": 2, "min": 0.5, "max": 3.5,
+      "label": { "en": "Water level", "uk": "Рівень води" } },
+    { "name": "flow", "type": "f32", "unit": "l/min", "decimals": 1, "min": 0, "max": 120,
+      "label": { "en": "Flow", "uk": "Потік" } },
+    { "name": "volume", "type": "f64", "unit": "m³", "decimals": 3,
+      "label": { "en": "Volume", "uk": "Об'єм" } },
+    { "name": "pump", "type": "bool",
+      "label": { "en": "Pump on", "uk": "Насос увімкнено" } }
+  ],
+  "checksum": { "type": "crc32", "from": "length" }
+}
