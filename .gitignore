@@ -1,0 +1,11 @@
+/build/
+/out/
+/.cache/
+/dist/
+CMakeUserPresets.json
+compile_commands.json
+*.qm
+*.user
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
