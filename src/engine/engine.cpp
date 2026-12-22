@@ -226,6 +226,8 @@ void Engine::start(SourceFactory factory, const PacketFormat& format, LinkPolicy
     auto worker = std::make_unique<Worker>(std::move(factory), policy, m_store);
     worker->moveToThread(thread.get());
     m_worker = worker.release();
+    // Both run in the thread that ends, in this order.
+    connect(thread.get(), &QThread::finished, m_worker, &Worker::stop);
     connect(thread.get(), &QThread::finished, m_worker, &QObject::deleteLater);
     thread->start();
     m_threads.push_back(std::move(thread));
@@ -240,10 +242,9 @@ void Engine::stop() {
     stopRecording();
     m_worker->cancel();
     m_store->setState(LinkState::Stopped);
-    inWorker([](Worker& target) {
-        target.stop();
-        QThread::currentThread()->quit();
-    });
+    // Not by an event that quits from inside: Qt still touches the event loop of the thread for a
+    // moment after posting, and the loop could already be gone. The thread sanitizer found this.
+    m_threads.back()->quit();
     m_worker = nullptr;
 }
 
