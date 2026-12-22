@@ -1,5 +1,4 @@
 find_package(Qt6 6.8 REQUIRED COMPONENTS Test)
-qt_standard_project_setup()
 
 # One program per file: a crash in one does not hide the results of the others.
 function(ds_add_test name)
@@ -20,8 +19,9 @@ function(ds_add_test name)
         get_target_property(qmake Qt6::qmake IMPORTED_LOCATION)
         cmake_path(GET qmake PARENT_PATH qt_bin)
         cmake_path(GET CMAKE_CXX_COMPILER PARENT_PATH compiler_bin)
+        # The compiler goes first: Qt may bring an older copy of the C++ runtime library.
         set_property(TEST ${name} APPEND PROPERTY ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:${compiler_bin}" "PATH=path_list_prepend:${qt_bin}")
+            "PATH=path_list_prepend:${qt_bin}" "PATH=path_list_prepend:${compiler_bin}")
     endif()
 endfunction()
 
@@ -29,3 +29,12 @@ ds_add_test(tst_bytes LIBS ds_core)
 ds_add_test(tst_packet_format LIBS ds_core)
 ds_add_test(tst_stream_parser LIBS ds_core)
 ds_add_test(tst_device_simulator LIBS ds_core)
+ds_add_test(tst_live LIBS ds_core)
+
+if(DS_BUILD_APP)
+    ds_add_test(tst_link LIBS ds_engine TIMEOUT 120)
+    ds_add_test(tst_recording LIBS ds_engine TIMEOUT 180)
+    if(DS_WITH_SERIAL AND UNIX)
+        target_link_libraries(tst_link PRIVATE util)
+    endif()
+endif()

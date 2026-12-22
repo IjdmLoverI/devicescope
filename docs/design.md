@@ -31,8 +31,16 @@ never come; when the line is quiet for a moment, it gives up waiting and looks i
 **Loss is counted only from packet numbers.** A step back or a huge step forward is counted as a
 "jump" (the device started again), not as a loss. After a reconnect the count starts anew.
 
-**A silent link is a dead link.** A TCP peer that lost power gives no error for minutes, so the
-program has its own limit of silence and does not rely on the socket state.
+**A crash loses about a quarter of a second.** The recorder saves a portion every 250 ms as one
+transaction of SQLite in write-ahead mode with full synchronisation. After a crash or a power loss
+the session opens, has no holes inside, and lacks only what came after the last saved portion. A
+test kills the recording process and checks this. If the disk is slow, up to 32 MB wait in memory;
+above that new data is not recorded and the session says how many bytes are missing.
+
+**Silence has a limit, and the user sets it.** A TCP peer that lost power gives no error for
+minutes, so the program does not rely on the socket state: after 5 s without a byte (the default)
+it connects again. Many devices speak rarely or only when asked, so the limit belongs to each
+connection and can be switched off.
 
 **Time.** Intervals come from a steady clock. Wall time is only shown to people.
 

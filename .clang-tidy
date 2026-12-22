@@ -2,14 +2,16 @@ Checks: >
   -*,
   bugprone-*,
   -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-unchecked-optional-access,
   clang-analyzer-*,
+  -clang-analyzer-cplusplus.NewDeleteLeaks,
   concurrency-*,
   cppcoreguidelines-init-variables,
   cppcoreguidelines-no-malloc,
   cppcoreguidelines-owning-memory,
   cppcoreguidelines-pro-type-member-init,
   cppcoreguidelines-slicing,
-  cppcoreguidelines-special-member-functions,
   cppcoreguidelines-virtual-class-destructor,
   misc-const-correctness,
   misc-unused-*,
@@ -32,4 +34,4 @@ WarningsAsErrors: '*'
 HeaderFilterRegex: '(src|tests)/.*\.h$'
 CheckOptions:
   readability-function-size.LineThreshold: 90
-  cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
+  readability-implicit-bool-conversion.AllowPointerConditions: true

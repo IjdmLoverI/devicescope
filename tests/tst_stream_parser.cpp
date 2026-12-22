@@ -96,6 +96,7 @@ private slots:
     void flushEndsUnfinishedPacket();
     void acceptsLongerPayload();
     void lengthOfWholePacket();
+    void rejectsFormatWithoutStart();
     void damagedStreams_data();
     void damagedStreams();
 
@@ -244,6 +245,14 @@ void TestStreamParser::lengthOfWholePacket() {
     parser.feed(Bytes{0x01, 0x00, 0x04, 0x09, 0x0D}, sink); // shorter than its own fields
     QCOMPARE(sink.packets, std::vector<Bytes>{packet});
     QCOMPARE(sink.broken.size(), 1U);
+}
+
+void TestStreamParser::rejectsFormatWithoutStart() {
+    // The loader refuses this (see tst_packet_format); the class must be safe on its own too.
+    PacketFormat noStart = m_format;
+    noStart.start.clear();
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, StreamParser{noStart});
+    QVERIFY_THROWS_EXCEPTION(std::invalid_argument, StreamParser{PacketFormat{}});
 }
 
 void TestStreamParser::damagedStreams_data() {

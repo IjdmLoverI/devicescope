@@ -48,14 +48,10 @@ jobs:
           build/fuzz/bin/fuzz_packet_format -max_total_time=60 -max_len=4096 -print_final_stats=1 corpus/format
 
   linux:
-    name: Linux, ${{ matrix.preset }}
+    name: Linux, address and undefined behaviour sanitizers
     needs: quick
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        preset: [asan]
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -66,21 +62,80 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: .deps
-          key: deps-${{ matrix.preset }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: deps-asan-${{ hashFiles('cmake/Dependencies.cmake') }}
       - name: Install tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ninja-build libgl1-mesa-dev libxkbcommon-dev clang-tidy-18
       - name: Build
         run: |
-          cmake --preset ${{ matrix.preset }} -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
+          cmake --preset asan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
-          cmake --build --preset ${{ matrix.preset }}
+          cmake --build --preset asan
       - name: Test
-        run: ctest --preset ${{ matrix.preset }}
+        env:
+          DS_KEEP_WORKBOOK: ${{ github.workspace }}/export.xlsx
+        run: ctest --preset asan
+      - name: Open the exported workbook with another program
+        run: |
+          pip3 install --quiet --break-system-packages openpyxl
+          python3 tests/check_workbook.py export.xlsx
       - name: clang-tidy
-        if: matrix.preset == 'asan'
         run: git ls-files 'src/*.cpp' | xargs -P 4 -n 1 clang-tidy-18 -p build/asan --quiet
+
+  threads:
+    name: Linux, thread sanitizer
+    needs: quick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libudev-dev libfontconfig-dev libfreetype-dev
+          # The sanitizer of this compiler does not work with more random address bits.
+          sudo sysctl vm.mmap_rnd_bits=28
+      # With the ready-made Qt the sanitizer cannot see the locks inside Qt and reports races that
+      # do not exist. So Qt itself is built with the sanitizer, once, and kept in the cache.
+      - uses: actions/cache@v4
+        id: qt
+        with:
+          path: ~/qt-tsan
+          key: qt-tsan-${{ env.QT_VERSION }}-1
+      - name: Build Qt with the thread sanitizer
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          base=https://download.qt.io/archive/qt/6.8/$QT_VERSION/submodules
+          mkdir -p "$RUNNER_TEMP/qt" && cd "$RUNNER_TEMP/qt"
+          for module in qtbase qtserialport; do
+            curl -sSfL "$base/$module-everywhere-src-$QT_VERSION.tar.xz" | tar xJ
+          done
+          mkdir build-base && cd build-base
+          CC=clang-18 CXX=clang++-18 ../qtbase-everywhere-src-$QT_VERSION/configure \
+            -prefix "$HOME/qt-tsan" -release -sanitize thread -platform linux-clang \
+            -nomake examples -nomake tests -no-opengl -no-dbus -no-icu -no-openssl -no-glib \
+            -qt-sqlite -qt-libpng -qt-libjpeg -qt-harfbuzz -qt-pcre -no-xcb \
+            > ../configure.log 2>&1 || { tail -50 ../configure.log; exit 1; }
+          cmake --build . --parallel > ../build.log 2>&1 || { tail -50 ../build.log; exit 1; }
+          cmake --install . > /dev/null
+          mkdir ../build-serial && cd ../build-serial
+          "$HOME/qt-tsan/bin/qt-configure-module" ../qtserialport-everywhere-src-$QT_VERSION > /dev/null
+          cmake --build . --parallel && cmake --install . > /dev/null
+      - uses: actions/cache@v4
+        with:
+          path: .deps
+          key: deps-tsan-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build
+        run: |
+          cmake --preset tsan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
+            -DCMAKE_PREFIX_PATH="$HOME/qt-tsan" \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+          cmake --build --preset tsan
+      - name: Test
+        env:
+          TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1
+        run: ctest --preset tsan
 
   windows:
     name: Windows, MSVC
@@ -106,4 +161,10 @@ jobs:
           cmake --preset release -DFETCHCONTENT_BASE_DIR="${FETCHCONTENT_BASE_DIR//\\//}"
           cmake --build --preset release
       - name: Test
+        env:
+          DS_KEEP_WORKBOOK: ${{ github.workspace }}/export.xlsx
         run: ctest --preset release
+      - name: Open the exported workbook with another program
+        run: |
+          pip install --quiet openpyxl
+          python tests/check_workbook.py export.xlsx
