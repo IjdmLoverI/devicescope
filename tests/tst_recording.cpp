@@ -726,7 +726,7 @@ void TestRecording::waitsForTheLastPortion() {
     QCOMPARE(Engine::stuckThreads(), 1);
     slowDisk.join();
     release->release();
-    QTest::qWait(200);
+    QVERIFY(Engine::joinStuckThreads(10s));
 }
 
 /// CI gives a disk of one megabyte. The trigger in diskFullStopsOnlyTheRecording() only plays a

@@ -90,6 +90,8 @@ public:
     /// Threads that did not end because a driver never returned. When there are any, the program
     /// must leave with std::_Exit(): normal cleaning would wait for them forever.
     [[nodiscard]] static int stuckThreads();
+    /// Waits for them once more. True when all have ended after all.
+    static bool joinStuckThreads(std::chrono::milliseconds patience);
 
 private:
     template <typename Function> void inWorker(Function function);

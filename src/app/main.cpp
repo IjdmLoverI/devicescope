@@ -91,7 +91,7 @@ int main(int argc, char** argv) {
         }
         code = QApplication::exec();
     }
-    if (ds::Engine::stuckThreads() > 0) {
+    if (!ds::Engine::joinStuckThreads(std::chrono::milliseconds(0))) {
         // A driver never returned. Everything is saved already, so leave without waiting for it.
         std::_Exit(code);
     }

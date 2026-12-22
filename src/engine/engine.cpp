@@ -250,6 +250,12 @@ int Engine::stuckThreads() {
     return static_cast<int>(leftThreads().size());
 }
 
+bool Engine::joinStuckThreads(std::chrono::milliseconds patience) {
+    const QDeadlineTimer deadline(patience);
+    std::erase_if(leftThreads(), [&](const auto& thread) { return thread->wait(deadline); });
+    return leftThreads().empty();
+}
+
 template <typename Function> void Engine::inWorker(Function function) {
     if (m_worker) {
         QMetaObject::invokeMethod(

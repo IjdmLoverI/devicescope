@@ -38,7 +38,7 @@ FetchContent_MakeAvailable(zlib xlsxwriter httplib)
 
 add_library(ds_httplib INTERFACE)
 target_include_directories(ds_httplib SYSTEM INTERFACE ${httplib_SOURCE_DIR})
-# A phone that sleeps does not answer a goodbye; do not wait five seconds for it.
+# The longest wait for the goodbye of a viewer when the server stops; the default is five seconds.
 target_compile_definitions(ds_httplib INTERFACE CPPHTTPLIB_WEBSOCKET_CLOSE_TIMEOUT_SECOND=1)
 if(WIN32)
     # The library needs Windows 10; some compilers offer the interfaces of an older one.
