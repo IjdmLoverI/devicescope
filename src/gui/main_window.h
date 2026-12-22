@@ -22,8 +22,11 @@ class QTableView;
 
 namespace ds {
 
+class CurrentStore;
 class GraphWidget;
+class SendPage;
 class SessionsPage;
+class WebPageTab;
 
 class MainWindow final : public QMainWindow {
     Q_OBJECT
@@ -42,8 +45,10 @@ public:
     /// "en" or "uk".
     void setLanguage(const QString& code);
     void setTheme(ThemeChoice choice);
-    /// Shows one of the lower pages by its object name: log, events, sessions.
+    /// Shows one of the lower pages by its object name: log, events, send, sessions, web.
     void showPage(const QString& name);
+    /// Turns the web view on, only for this computer.
+    void startWebView(int port);
 
     [[nodiscard]] Engine& engine() { return m_engine; }
     [[nodiscard]] QString recordingsFile() const;
@@ -78,6 +83,8 @@ private:
     QTranslator m_qtTranslator;
     Engine m_engine;
     std::shared_ptr<const LiveStore> m_store;
+    /// The same store for the threads of the web server.
+    std::shared_ptr<CurrentStore> m_current;
     bool m_replay = false;
     /// The recording whose end was already shown.
     bool m_recordingEndShown = true;
@@ -128,7 +135,9 @@ private:
     ElidedLabel* m_logHint = nullptr;
     QPushButton* m_logLatest = nullptr;
     QTableView* m_eventsView = nullptr;
+    SendPage* m_send = nullptr;
     SessionsPage* m_sessions = nullptr;
+    WebPageTab* m_web = nullptr;
 
     QLabel* m_counters = nullptr;
     ElidedLabel* m_recordingText = nullptr;

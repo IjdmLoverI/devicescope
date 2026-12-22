@@ -16,6 +16,7 @@ env:
   QT_VERSION: 6.8.3
   CMAKE_BUILD_PARALLEL_LEVEL: 4
   CTEST_PARALLEL_LEVEL: 4
+  DS_NETWORK_TESTS: 1
   FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.deps
 
 jobs:
@@ -80,6 +81,18 @@ jobs:
         run: |
           pip3 install --quiet --break-system-packages openpyxl
           python3 tests/check_workbook.py export.xlsx
+      - name: Check the web page in a real browser
+        run: |
+          pip3 install --quiet --break-system-packages playwright
+          playwright install --with-deps chromium > /dev/null
+          QT_QPA_PLATFORM=offscreen build/asan/bin/devicescope --demo --web 8080 --language en \
+            --data-dir "$RUNNER_TEMP/data" &
+          python3 tests/check_web_page.py http://127.0.0.1:8080 web-pictures
+          kill %1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-pictures
+          path: web-pictures
       - name: clang-tidy
         run: git ls-files 'src/*.cpp' | xargs -P 4 -n 1 clang-tidy-18 -p build/asan --quiet
 

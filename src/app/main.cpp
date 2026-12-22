@@ -42,8 +42,12 @@ int main(int argc, char** argv) {
     const QCommandLineOption size(QStringLiteral("size"), QStringLiteral("Size of the window."),
                                   QStringLiteral("WxH"));
     const QCommandLineOption page(QStringLiteral("page"),
-                                  QStringLiteral("Lower page: log, events or sessions."),
+                                  QStringLiteral("Lower page: log, events, send, sessions or web."),
                                   QStringLiteral("name"));
+    const QCommandLineOption web(
+        QStringLiteral("web"),
+        QStringLiteral("Turn on the web view on this port, only for this computer."),
+        QStringLiteral("port"));
     const QCommandLineOption screenshot(
         QStringLiteral("screenshot"),
         QStringLiteral("Save a picture of the window after some seconds and quit."),
@@ -51,7 +55,7 @@ int main(int argc, char** argv) {
     const QCommandLineOption after(QStringLiteral("after"),
                                    QStringLiteral("Seconds before the picture."),
                                    QStringLiteral("seconds"), QStringLiteral("5"));
-    parser.addOptions({demo, dataDir, language, theme, size, page, screenshot, after});
+    parser.addOptions({demo, dataDir, language, theme, size, page, web, screenshot, after});
     parser.process(app);
 
     int code = 0;
@@ -74,6 +78,9 @@ int main(int argc, char** argv) {
         window.show();
         if (parser.isSet(demo)) {
             window.startDemo();
+        }
+        if (parser.isSet(web)) {
+            window.startWebView(parser.value(web).toInt());
         }
         if (parser.isSet(screenshot)) {
             takePictureLater(window, parser.value(screenshot),

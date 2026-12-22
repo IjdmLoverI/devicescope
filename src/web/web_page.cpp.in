@@ -1,0 +1,9 @@
+#include "web/web_page.h"
+
+namespace ds {
+
+const std::string_view kPageHtml = R"page(@page_html@)page";
+const std::string_view kPageCss = R"page(@page_css@)page";
+const std::string_view kPageJs = R"page(@page_js@)page";
+
+} // namespace ds

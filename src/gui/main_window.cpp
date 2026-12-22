@@ -1,8 +1,10 @@
 #include "gui/main_window.h"
 
 #include "gui/graph_widget.h"
+#include "gui/send_page.h"
 #include "gui/sessions_page.h"
 #include "gui/text.h"
+#include "gui/web_page_tab.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -63,7 +65,8 @@ bool atEnd(const QTableView* view) {
 MainWindow::MainWindow(const QString& dataFolder, QWidget* parent)
     : QMainWindow(parent), m_dataFolder(dataFolder),
       m_settings(QDir(dataFolder).filePath(QStringLiteral("settings.ini")), QSettings::IniFormat),
-      m_values(new ValuesModel(this)), m_log(new LogModel(this)), m_events(new EventsModel(this)) {
+      m_current(std::make_shared<CurrentStore>()), m_values(new ValuesModel(this)),
+      m_log(new LogModel(this)), m_events(new EventsModel(this)) {
     setWindowTitle(QStringLiteral("DeviceScope"));
     buildMenus();
     buildToolBar();
@@ -324,16 +327,24 @@ void MainWindow::buildLayout() {
     m_eventsView = makeTable(m_events, QStringLiteral("eventsView"));
     m_sessions = new SessionsPage(recordingsFile());
     connect(m_sessions, &SessionsPage::playRequested, this, &MainWindow::play);
+    m_send = new SendPage(m_settings);
+    connect(m_send, &SendPage::sendRequested, this,
+            [this](const Command& command) { m_engine.send(command); });
+    m_web = new WebPageTab(m_current, m_settings);
     m_tabs = new QTabWidget;
     m_tabs->setDocumentMode(true);
     m_tabs->tabBar()->setDrawBase(false);
     QWidget* const logPage = buildLogPage();
     logPage->setObjectName(QStringLiteral("log"));
     m_eventsView->setObjectName(QStringLiteral("events"));
+    m_send->setObjectName(QStringLiteral("send"));
     m_sessions->setObjectName(QStringLiteral("sessions"));
+    m_web->setObjectName(QStringLiteral("web"));
     m_tabs->addTab(logPage, QString());
     m_tabs->addTab(m_eventsView, QString());
+    m_tabs->addTab(m_send, QString());
     m_tabs->addTab(m_sessions, QString());
+    m_tabs->addTab(m_web, QString());
 
     m_rows = new QSplitter(Qt::Vertical);
     m_rows->addWidget(m_columns);
@@ -390,7 +401,9 @@ void MainWindow::setTexts() {
     m_logHint->setFullText(tr("The log stands still while you look at older rows."));
     m_tabs->setTabText(0, tr("Raw log"));
     m_tabs->setTabText(1, tr("Events"));
-    m_tabs->setTabText(2, tr("Recordings"));
+    m_tabs->setTabText(2, tr("Commands"));
+    m_tabs->setTabText(3, tr("Recordings"));
+    m_tabs->setTabText(4, tr("Web view"));
     m_valuesView->setAccessibleName(tr("Current values"));
     updateGraphControls();
     updateButtons();
@@ -448,6 +461,10 @@ void MainWindow::showPage(const QString& name) {
     }
 }
 
+void MainWindow::startWebView(int port) {
+    m_web->startLocal(port);
+}
+
 // --- Sessions ---
 
 void MainWindow::startDemo() {
@@ -494,6 +511,7 @@ void MainWindow::play(const SessionInfo& session, double speed) {
 void MainWindow::sessionStarted(bool replay) {
     m_replay = replay;
     m_store = m_engine.store();
+    m_current->set(m_store);
     m_log->setStore(m_store);
     m_events->setStore(m_store);
     m_graph->setStore(m_store);
@@ -553,6 +571,10 @@ void MainWindow::refreshSlow() {
     if (eventsLatest) {
         m_eventsView->scrollToBottom();
     }
+    const bool connected =
+        status.state == LinkState::Connected || status.state == LinkState::Silent;
+    m_send->refresh(m_store.get(), connected && !m_replay);
+    m_web->refresh();
     updateButtons();
 }
 

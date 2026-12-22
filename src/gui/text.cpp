@@ -48,7 +48,8 @@ QString fieldValue(const Field& field, double value) {
 QString translated(const Message& message, const PacketFormat* format) {
     const QString source = QString::fromUtf8(message.text);
     QString text = source;
-    for (const char* const context : {"Link", "Limit", "Command", "Recorder", "FormatError"}) {
+    for (const char* const context :
+         {"Link", "Limit", "Command", "Recorder", "Web", "FormatError"}) {
         text = QCoreApplication::translate(context, message.text);
         if (text != source) {
             break;

@@ -1,15 +1,19 @@
 // The window as a user works with it, on the "offscreen" platform.
 #include "gui/graph_widget.h"
 #include "gui/main_window.h"
+#include "gui/send_page.h"
 #include "gui/sessions_page.h"
 #include "gui/text.h"
+#include "gui/web_page_tab.h"
 
 #include <QAbstractButton>
 #include <QAbstractItemDelegate>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenuBar>
 #include <QPushButton>
 #include <QScrollBar>
@@ -17,6 +21,8 @@
 #include <QStatusBar>
 #include <QTabBar>
 #include <QTableView>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtTest>
 
 #include <semaphore>
@@ -114,6 +120,9 @@ private slots:
     void choosesFields();
     void logStandsStillWhileScrolled();
     void stuckPortDoesNotFreezeTheWindow();
+    void sendsSavedCommand();
+    void remembersCommands();
+    void showsWebView();
     void everythingIsTranslated();
     void dialogChecksInput();
     void dialogShowsMistakeInFormat();
@@ -291,20 +300,22 @@ namespace {
 
 class StuckSource final : public Source {
 public:
-    explicit StuckSource(std::binary_semaphore& release) : m_release(release) {}
-    void open() override { m_release.acquire(); }
+    explicit StuckSource(std::shared_ptr<std::binary_semaphore> release)
+        : m_release(std::move(release)) {}
+    void open() override { m_release->acquire(); }
     void close() override {}
 
 private:
     bool writeBytes(const QByteArray& /*bytes*/) override { return false; }
-    std::binary_semaphore& m_release;
+    /// Shared: the thread of the driver may outlive the test function.
+    std::shared_ptr<std::binary_semaphore> m_release;
 };
 
 } // namespace
 
 void TestWindow::stuckPortDoesNotFreezeTheWindow() {
-    std::binary_semaphore release(0);
-    m_window->engine().start([&release] { return std::make_unique<StuckSource>(release); },
+    const auto release = std::make_shared<std::binary_semaphore>(0);
+    m_window->engine().start([release] { return std::make_unique<StuckSource>(release); },
                              builtInFormats().front().format, {}, QStringLiteral("stuck"), 0);
     QTest::qWait(50);
     QElapsedTimer timer;
@@ -313,7 +324,94 @@ void TestWindow::stuckPortDoesNotFreezeTheWindow() {
     m_window->startDemo();
     QVERIFY2(timer.elapsed() < 500, qPrintable(QString::number(timer.elapsed())));
     QTRY_VERIFY(m_window->engine().store()->status().counters.good > 3);
-    release.release();
+    release->release();
+}
+
+void TestWindow::sendsSavedCommand() {
+    m_window->start(simulatorChoice(50));
+    m_window->showPage(QStringLiteral("send"));
+    auto* const page = m_window->findChild<SendPage*>();
+    auto* const list = page->findChild<QListWidget*>();
+    QVERIFY(list->count() >= 3); // examples for the simulator
+    list->setCurrentRow(0);
+    QPushButton* const send = buttonWith(*page, QStringLiteral("Send"));
+    QTRY_VERIFY(send->isEnabled());
+    send->click();
+    const auto* const model = page->findChild<QTableView*>()->model();
+    QTRY_COMPARE(model->rowCount(), 1);
+    QTRY_VERIFY(model->index(0, CommandsModel::Result)
+                    .data()
+                    .toString()
+                    .startsWith(QLatin1String("@1 PONG (")));
+    QCOMPARE(model->index(0, CommandsModel::Name).data().toString(), QStringLiteral("Ping"));
+
+    // An own line. Nobody answers "HELLO" in the expected way.
+    page->findChildren<QLineEdit*>().front()->setText(QStringLiteral("HELLO"));
+    for (QLineEdit* const edit : page->findChildren<QLineEdit*>()) {
+        if (edit->placeholderText().startsWith(QLatin1String("the answer begins"))) {
+            edit->setText(QStringLiteral("NEVER"));
+        }
+    }
+    send->click();
+    QTRY_COMPARE(model->index(0, CommandsModel::Result).data().toString(),
+                 QStringLiteral("No answer in time"));
+    m_window->stop();
+    QTRY_VERIFY(!send->isEnabled());
+}
+
+void TestWindow::remembersCommands() {
+    QSettings settings(m_dir->filePath(QStringLiteral("commands.ini")), QSettings::IniFormat);
+    int before = 0;
+    {
+        SendPage page(settings);
+        auto* const list = page.findChild<QListWidget*>();
+        before = list->count();
+        list->setCurrentRow(1);
+        buttonWith(page, QStringLiteral("Delete"))->click();
+    }
+    SendPage again(settings);
+    auto* const list = again.findChild<QListWidget*>();
+    QCOMPARE(list->count(), before - 1);
+    // The text with "{id}" and the timeout survive the file.
+    list->setCurrentRow(0);
+    QCOMPARE(again.findChildren<QLineEdit*>().front()->text(), QStringLiteral("@{id} PING"));
+    while (list->count() > 0) {
+        list->setCurrentRow(0);
+        buttonWith(again, QStringLiteral("Delete"))->click();
+    }
+    QCOMPARE(SendPage(settings).findChild<QListWidget*>()->count(), 0); // examples do not return
+}
+
+void TestWindow::showsWebView() {
+    auto* const page = m_window->findChild<WebPageTab*>();
+    QVERIFY(!page->server().running()); // off by default
+    m_window->showPage(QStringLiteral("web"));
+    auto* const port = page->findChild<QSpinBox*>();
+    auto* const on = page->findChild<QCheckBox*>();
+    QTcpServer other;
+    QVERIFY(other.listen(QHostAddress::LocalHost));
+    port->setValue(other.serverPort());
+    on->click();
+    QVERIFY(!on->isChecked()); // the port is taken, and the window says so
+    const auto labels = page->findChildren<QLabel*>();
+    QVERIFY(std::ranges::any_of(labels, [](const QLabel* label) {
+        return label->text().endsWith(QLatin1String("is taken by another program"));
+    }));
+    other.close();
+    on->click();
+    QVERIFY(on->isChecked());
+    QVERIFY(page->server().running());
+    m_window->startDemo();
+    QTcpSocket browser;
+    browser.connectToHost(QHostAddress::LocalHost, static_cast<quint16>(page->server().port()));
+    browser.write("GET / HTTP/1.1\r\nHost: localhost:" + QByteArray::number(page->server().port()) +
+                  "\r\n\r\n");
+    QTRY_VERIFY(browser.bytesAvailable() > 500);
+    // The choice "local network" never applies to a server that already runs.
+    auto* const scope = page->findChild<QComboBox*>();
+    scope->setCurrentIndex(1);
+    emit scope->activated(1);
+    QVERIFY(!page->server().running());
 }
 
 void TestWindow::everythingIsTranslated() {
@@ -435,7 +533,8 @@ void TestWindow::nothingIsCut_data() {
     for (const char* const language : {"en", "uk"}) {
         for (const QSize size :
              {QSize(853, 480), QSize(1024, 640), QSize(1366, 700), QSize(1920, 1000)}) {
-            for (const char* const state : {"empty", "demo", "recording", "waiting", "sessions"}) {
+            for (const char* const state :
+                 {"empty", "demo", "recording", "waiting", "send", "sessions", "web"}) {
                 QTest::addRow("%s %dx%d %s", language, size.width(), size.height(), state)
                     << QString::fromLatin1(language) << size << QString::fromLatin1(state);
             }
@@ -460,9 +559,7 @@ void TestWindow::nothingIsCut() {
         m_window->setRecording(state == QLatin1String("recording"));
         QTRY_VERIFY(m_window->engine().store()->status().counters.good > 30);
     }
-    if (state == QLatin1String("sessions")) {
-        m_window->showPage(QStringLiteral("sessions"));
-    }
+    m_window->showPage(state);        // does nothing for the states that are not pages
     QTest::qWait(200);                // one refresh of the numbers
     QCOMPARE(m_window->size(), size); // the content does not push the window wider
     // The numbers change all the time; a new text gets its place in the next turn of the loop.

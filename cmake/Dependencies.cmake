@@ -29,7 +29,22 @@ FetchContent_Declare(xlsxwriter
     URL_HASH SHA256=41b7d307d7b579dada6a007b97b0b74d2e3068e1cf3f8b4a7774421873477215
     DOWNLOAD_NO_PROGRESS ON
     SOURCE_SUBDIR not-used)
-FetchContent_MakeAvailable(zlib xlsxwriter)
+FetchContent_Declare(httplib
+    URL https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.72.0.tar.gz
+    URL_HASH SHA256=9de44ef21c61ed0ab09d2f3d3ee31fb3d51b7c2926c6da4623f409df8ba2f510
+    DOWNLOAD_NO_PROGRESS ON
+    SOURCE_SUBDIR not-used)
+FetchContent_MakeAvailable(zlib xlsxwriter httplib)
+
+add_library(ds_httplib INTERFACE)
+target_include_directories(ds_httplib SYSTEM INTERFACE ${httplib_SOURCE_DIR})
+if(WIN32)
+    # The library needs Windows 10; some compilers offer the interfaces of an older one.
+    target_compile_definitions(ds_httplib INTERFACE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
+endif()
+if(WIN32)
+    target_link_libraries(ds_httplib INTERFACE ws2_32)
+endif()
 
 file(GLOB zlib_sources ${zlib_SOURCE_DIR}/*.c)
 file(GLOB xlsxwriter_sources ${xlsxwriter_SOURCE_DIR}/src/*.c)

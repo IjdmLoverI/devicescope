@@ -441,24 +441,26 @@ namespace {
 /// A driver that hangs inside open(), like some Bluetooth ports do.
 class StuckSource final : public Source {
 public:
-    explicit StuckSource(std::binary_semaphore& release) : m_release(release) {}
+    explicit StuckSource(std::shared_ptr<std::binary_semaphore> release)
+        : m_release(std::move(release)) {}
     void open() override {
-        m_release.acquire();
+        m_release->acquire();
         emit opened();
     }
     void close() override {}
 
 private:
     bool writeBytes(const QByteArray& /*bytes*/) override { return true; }
-    std::binary_semaphore& m_release;
+    /// Shared: the thread of the driver may outlive the test function.
+    std::shared_ptr<std::binary_semaphore> m_release;
 };
 
 } // namespace
 
 void TestLink::stuckDriverDoesNotBlock() {
-    std::binary_semaphore release(0);
+    const auto release = std::make_shared<std::binary_semaphore>(0);
     Engine engine;
-    engine.start([&release] { return std::make_unique<StuckSource>(release); }, weather(), kFast,
+    engine.start([release] { return std::make_unique<StuckSource>(release); }, weather(), kFast,
                  QStringLiteral("stuck"), 0);
     QTest::qWait(100);
     const auto stuckStore = engine.store();
@@ -472,7 +474,7 @@ void TestLink::stuckDriverDoesNotBlock() {
     QTRY_VERIFY(engine.store()->status().counters.good > 10);
 
     // The driver wakes up at last. The stopped session must not come back to life.
-    release.release();
+    release->release();
     QTest::qWait(100);
     QCOMPARE(stuckStore->status().state, LinkState::Stopped);
     QCOMPARE(Engine::stuckThreads(), 0);
