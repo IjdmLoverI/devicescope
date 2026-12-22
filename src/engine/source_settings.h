@@ -20,6 +20,9 @@ struct SerialSettings {
     Parity parity = Parity::None;
     int stopBits = 1;
     FlowControl flowControl = FlowControl::None;
+    /// Raise DTR and RTS after opening. Many USB boards send nothing until DTR is up, but some
+    /// others restart when it goes up. On Linux the system raises both on its own.
+    bool raiseLines = true;
 };
 
 struct TcpSettings {

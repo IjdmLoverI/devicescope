@@ -20,6 +20,7 @@ public:
 
 private:
     bool writeBytes(const QByteArray& bytes) override;
+    void setLines();
 
     SerialSettings m_settings;
     std::shared_ptr<std::optional<PortIdentity>> m_device;

@@ -101,6 +101,7 @@ void SerialSource::open() {
         fail(systemMessage(m_port.errorString()));
         return;
     }
+    setLines();
     if (!*m_device) {
         *m_device = PortIdentity{name.toStdString(), 0, 0, {}};
         for (const PortIdentity& port : ports) {
@@ -113,6 +114,19 @@ void SerialSource::open() {
     m_presence.start();
 #endif
     emit opened();
+}
+
+void SerialSource::setLines() {
+#ifdef Q_OS_WIN
+    // Not every driver knows these lines, for example not those of virtual and Bluetooth ports. The
+    // port works without them, so an error here is no reason to give up.
+    const QSignalBlocker blocker(m_port);
+    m_port.setDataTerminalReady(m_settings.raiseLines);
+    if (m_settings.flowControl != SerialSettings::FlowControl::Hardware) {
+        m_port.setRequestToSend(m_settings.raiseLines);
+    }
+    m_port.clearError();
+#endif
 }
 
 void SerialSource::close() {

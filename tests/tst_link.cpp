@@ -125,6 +125,7 @@ private slots:
     void tcpClosesWithDataInFlight();
     void udpReceivesAndAnswers();
     void udpRejectsBadAddress();
+    void missingSerialPort();
     void serialOverPseudoTerminal();
 
     void stuckDriverDoesNotBlock();
@@ -396,6 +397,20 @@ void TestLink::udpRejectsBadAddress() {
                     kFast);
     watched.link.start();
     QCOMPARE(watched.states.back().detail, std::string("\"no such address\" is not an IP address"));
+}
+
+void TestLink::missingSerialPort() {
+#ifdef DS_WITH_SERIAL
+    SerialSettings settings;
+    settings.port = QStringLiteral("COM250");
+    Watched watched(sourceFactory(settings, weather()), kFast);
+    watched.link.start();
+    QCOMPARE(watched.state(), LinkState::Waiting);
+    QVERIFY(!watched.states.back().detail.empty());
+    QCOMPARE(watched.count(LinkState::Connected), 0);
+#else
+    QSKIP("Needs Qt Serial Port");
+#endif
 }
 
 void TestLink::serialOverPseudoTerminal() {
