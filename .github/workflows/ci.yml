@@ -27,13 +27,22 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - name: The tag names the version of the program
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^project(DeviceScope VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag=${GITHUB_REF_NAME#v}
+          if [ "${tag%%-*}" != "$version" ]; then # a trial tag may end with "-rc1" or "-test"
+            echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt says $version"
+            exit 1
+          fi
       - name: Formatting
         run: |
           pipx install clang-format==22.1.8
           clang-format --version
           git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .deps
           key: deps-fuzz-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -55,13 +64,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: qtserialport
           cache: true
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .deps
           key: deps-asan-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -74,6 +83,7 @@ jobs:
       - name: Build
         run: |
           cmake --preset asan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
+            -DDS_WARNINGS_AS_ERRORS=ON \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
           cmake --build --preset asan
       - name: Test
@@ -83,6 +93,12 @@ jobs:
         run: |
           sudo mkdir /mnt/small && sudo mount -t tmpfs -o size=1m,uid=$(id -u) tmpfs /mnt/small
           ctest --preset asan
+      # A computer in CI never sleeps. In a time namespace its clocks look as if it had slept for a
+      # day, and a clock that does not count the sleep is found out.
+      - name: The clock counts the sleep of the computer
+        run: |
+          sudo unshare --time --fork --boottime 86400 \
+            build/asan/bin/tst_live sleepOfTheComputerIsCounted
       - name: Open the exported workbook with another program
         run: |
           pip3 install --quiet --break-system-packages openpyxl
@@ -95,7 +111,7 @@ jobs:
             --data-dir "$RUNNER_TEMP/data" &
           python3 tests/check_web_page.py http://127.0.0.1:8080 web-pictures
           kill %1
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: web-pictures
           path: web-pictures
@@ -108,7 +124,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install tools
         run: |
           sudo apt-get update -qq
@@ -117,7 +133,7 @@ jobs:
           sudo sysctl vm.mmap_rnd_bits=28
       # With the ready-made Qt the sanitizer cannot see the locks inside Qt and reports races that
       # do not exist. So Qt itself is built with the sanitizer, once, and kept in the cache.
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         id: qt
         with:
           path: ~/qt-tsan
@@ -142,12 +158,12 @@ jobs:
           "$HOME/qt-tsan/bin/qt-configure-module" ../qtserialport-everywhere-src-$QT_VERSION > /dev/null
           cmake --build . --parallel && cmake --install . > /dev/null
       # Saved at once: a failed test later must not throw this long build away.
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: steps.qt.outputs.cache-hit != 'true'
         with:
           path: ~/qt-tsan
           key: qt-tsan-${{ env.QT_VERSION }}-1
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: .deps
           key: deps-tsan-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -155,6 +171,7 @@ jobs:
         run: |
           cmake --preset tsan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
             -DCMAKE_PREFIX_PATH="$HOME/qt-tsan" -DDS_WITH_TRANSLATIONS=OFF \
+            -DDS_WARNINGS_AS_ERRORS=ON \
             -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
           cmake --build --preset tsan
       - name: Test
@@ -168,15 +185,21 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
           modules: qtserialport
           cache: true
-      - uses: ilammy/msvc-dev-cmd@v1
-      - uses: actions/cache@v4
+      - name: Take the compiler of Visual Studio into the environment
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" > nul && set" | ForEach-Object {
+            $name, $value = $_ -split "=", 2
+            if ([Environment]::GetEnvironmentVariable($name) -cne $value) { "$name=$value" >> $env:GITHUB_ENV }
+          }
+      - uses: actions/cache@v6
         with:
           path: .deps
           key: deps-msvc-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -184,7 +207,7 @@ jobs:
         shell: bash
         run: |
           cmake --preset release -DFETCHCONTENT_BASE_DIR="${FETCHCONTENT_BASE_DIR//\\//}" \
-            -DDS_BUILD_BENCH=ON
+            -DDS_BUILD_BENCH=ON -DDS_WARNINGS_AS_ERRORS=ON
           cmake --build --preset release
       - name: Test
         env:
@@ -211,28 +234,97 @@ jobs:
         run: |
           PATH="$QT_ROOT_DIR/bin:$PATH" build/release/bin/devicescope_bench.exe \
             --rates 10000 --seconds 600 --record | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: DeviceScope-windows
           path: dist/*.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: window-pictures
           path: pictures
 
+  # The commands of the README, exactly as they stand there, on systems where nothing else was
+  # prepared. The program has to start and leave a picture of the demo.
+  readme-linux:
+    name: README on a clean Ubuntu
+    needs: quick
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: What a reader has already, sudo and Qt from the installer
+        run: |
+          echo 'APT::Get::Assume-Yes "true";' > /etc/apt/apt.conf.d/90yes
+          apt-get update -qq
+          apt-get install -qq sudo python3-venv ca-certificates > /dev/null
+          python3 -m venv /opt/aqt && /opt/aqt/bin/pip install --quiet aqtinstall
+          /opt/aqt/bin/aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m qtserialport -O "$HOME/Qt"
+      - name: Follow the README
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 tests/readme_steps.py sh demo.png > steps.sh
+          bash steps.sh 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: The compiler of Ubuntu gives no warnings either
+        run: "! grep -n 'warning:' build.log"
+      - name: Start the program on a display
+        run: |
+          apt-get install -qq xvfb > /dev/null
+          xvfb-run -a build/release/bin/devicescope --demo --after 5 --screenshot display.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: readme-linux-pictures
+          path: "*.png"
+
+  readme-windows:
+    name: README on a clean Windows
+    needs: quick
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # Only the files of Qt, at the place where its installer puts them. Nothing in the environment
+      # says where they are.
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: qtserialport
+          dir: 'C:\'
+          set-env: false
+          cache: true
+          cache-key-prefix: install-qt-readme
+      - name: Follow the README
+        shell: cmd
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: |
+          python tests\readme_steps.py bat demo.png > steps.bat || exit /b 1
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          call steps.bat || exit /b 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: readme-windows-picture
+          path: demo.png
+          if-no-files-found: error
+
   release:
     name: Draft release with the zip
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, threads, windows]
+    needs: [linux, threads, windows, readme-linux, readme-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: DeviceScope-windows
           path: dist

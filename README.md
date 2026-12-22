@@ -9,6 +9,8 @@ port, TCP or UDP, records it, and exports it to Excel or CSV.
 
 ## Try it (Windows, no device needed)
 
+You need Windows 10 (version 1809) or newer, 64-bit.
+
 1. Download the zip from [Releases](https://github.com/IjdmLoverI/devicescope/releases/latest).
 2. Unzip it and run `devicescope.exe`. Nothing is installed.
 3. Press **Start demo**. A built-in simulator plays a weather station on a slightly noisy line.
@@ -23,7 +25,8 @@ For Linux, see [Build it yourself](#build-it-yourself).
   [How to write one](docs/packet-format.md).
 - **Live view.** Current values, a graph with pause and zoom, a raw log in hex, binary or text, and
   counters of good, broken and lost packets.
-- **Recording.** Sessions are saved to SQLite. Replay them at any speed, export to `.xlsx` or CSV.
+- **Recording.** Sessions are saved to SQLite. Replay them from half speed to as fast as
+  possible, export to `.xlsx` or CSV.
   After a crash the session opens and lacks only the last quarter of a second or so.
 - **Limits.** A value outside its range is marked at once, and the event is saved with the session.
 - **Commands.** Send a line as text or hex, save the ones you use, see the answer or the timeout.
@@ -39,7 +42,8 @@ Most of the work went into bad lines and bad days. Each of these has a test:
   and loses nothing after the broken one.
 - A dead connection gives no error. After a set time of silence the program connects again, with
   growing pauses. The time is a setting, because some devices speak rarely.
-- A USB adapter comes back under another port name. It is found by its serial number.
+- A USB adapter comes back under another port name. It is found by its serial number. The search is
+  tested; pulling out a real adapter is not.
 - A driver hangs. The window still answers, and you can start another session.
 - An answer comes after its timeout. It is not taken for the answer to the next command.
 - The disk is full, slow or damaged. The live view goes on, and the program says what is missing.
@@ -59,11 +63,25 @@ the graph on, lost none, and used 13 % of one processor core and 46 MB of memory
 
 ## Build it yourself
 
-You need CMake 3.25, Ninja, a C++20 compiler and Qt 6.8 with the Serial Port module. The other
-libraries are downloaded by CMake.
+You need Qt 6.8 with the Serial Port module, for example from the Qt installer. Change the path below
+if your Qt is somewhere else. CMake (3.25 or newer) downloads the other libraries. CI runs exactly
+these commands on a clean Windows and a clean Ubuntu.
 
+**Windows**, with Visual Studio 2022, in its "x64 Native Tools Command Prompt", in the folder of the
+source code:
+
+```bat
+set PATH=C:\Qt\6.8.3\msvc2022_64\bin;%PATH%
+cmake --preset release -DCMAKE_PREFIX_PATH=C:\Qt\6.8.3\msvc2022_64
+cmake --build --preset release
+build\release\bin\devicescope.exe --demo
 ```
-cmake --preset release -DCMAKE_PREFIX_PATH=<path to Qt>
+
+**Ubuntu 24.04**, with its own compiler:
+
+```sh
+sudo apt install build-essential cmake ninja-build libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
+cmake --preset release -DCMAKE_PREFIX_PATH=$HOME/Qt/6.8.3/gcc_64
 cmake --build --preset release
 build/release/bin/devicescope --demo
 ```
@@ -74,12 +92,21 @@ sanitizers, fuzzes the parser, and starts the Windows zip in an empty folder.
 ## Limits
 
 - One packet type per description; no bit fields and no arrays.
-- A lost packet is counted only when the packets carry a number.
+- A lost packet is counted only when the packets carry a number. When a device restarts and its
+  number falls from near the top back to zero, this can look like a loss, most often with a number
+  of one byte.
+- Whole numbers of 64 bits above 2^53 (about 9,000,000,000,000,000) are rounded on the screen and in
+  exports. The recording keeps the exact bytes.
 - "Sent" means that the system took the bytes. Only an answer proves that the device got them.
 - The web view is not encrypted. Use it in a network you trust.
-- Serial ports were tested with a pseudo-terminal on Linux, not with real hardware. Some boards
-  restart when their port is opened; for those switch the silence limit off, or every reconnect
-  restarts them.
+- A firewall may block the web view and incoming UDP. Windows asks about it once, and the answer can
+  need an administrator.
+- Serial ports were tested with a pseudo-terminal on Linux, not with real hardware. On Windows no
+  test opens a port.
+- Many USB boards send nothing until the computer raises the DTR line, so the program raises DTR and
+  RTS when it opens a port. Some other boards restart because of that. For those, on Windows, clear
+  "Raise DTR and RTS" in the Connect window; anywhere, switch the silence limit off, or every
+  reconnect restarts the board.
 
 ## About
 

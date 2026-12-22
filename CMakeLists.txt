@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-option(DS_WARNINGS_AS_ERRORS "Stop the build on a warning in our own code" ON)
+option(DS_WARNINGS_AS_ERRORS "Stop the build on a warning in our own code (on in CI)" OFF)
 option(DS_BUILD_TESTS "Build the tests" ON)
 option(DS_BUILD_APP "Build everything that needs Qt" ON)
 option(DS_BUILD_BENCH "Build the measurement program" OFF)
