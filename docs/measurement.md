@@ -29,6 +29,12 @@ Qt 6.8.3, RelWithDebInfo build with clang (llvm-mingw). The window was drawn int
 | 9,996 | yes | 600,000 | 600,000 | 0 | 0 | 0.09 | 13 | 44 |
 | 49,982 | yes | 3,000,000 | 3,000,000 | 0 | 0 | 0.00 | 13 | 46 |
 
+**Ten minutes in a row.** CI, 22 December 2026, a GitHub runner with Windows Server 2022, the MSVC
+build, a real window on the virtual screen, with recording: 6,000,000 packets sent at 10,000 a
+second, all received, none lost or broken, 0.00 s behind, 2 % of one core. The program used 59 MB of
+memory after the first minute and 39 MB at the end; Windows takes back memory that is not needed, so
+this shows only that it did not grow. The same run is a part of every release build.
+
 **What the measurement changed.** The first runs were 12 seconds long and showed 5 % of a core. With
 a full graph it was 30 %: the painter spent most of the time on the outline of one long path. The
 lines are now drawn as short pieces.
