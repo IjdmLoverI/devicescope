@@ -5,13 +5,14 @@ while the window draws the values, the graph and the log?
 
 **How.** `bench/bench.cpp` starts itself a second time as the "device": a TCP server that sends
 15-byte weather station packets with packet numbers at a given rate. The program receives them with
-its real window (1280×800, four lines on the graph, 25 pictures a second). "Behind" is the time from
-the last sent packet to the last received one. Processor time and memory are those of the program,
+its real window (1280×800, four lines on the graph, 25 frames a second). "Behind" is the time from
+the last sent packet to the last received one. CPU time and memory are those of the program,
 without the sending process.
 
 ```
 cmake --preset release -DDS_BUILD_BENCH=ON
 cmake --build --preset release
+export QT_QPA_PLATFORM=offscreen   # only for a run without a window on the screen
 build/release/bin/devicescope_bench --rates 1000,10000,50000,200000 --seconds 60
 build/release/bin/devicescope_bench --rates 10000,50000 --seconds 60 --record
 ```
@@ -20,7 +21,7 @@ build/release/bin/devicescope_bench --rates 10000,50000 --seconds 60 --record
 Qt 6.8.3, RelWithDebInfo build with clang (llvm-mingw). The window was drawn into memory (the
 "offscreen" platform of Qt), not on a screen. One minute for every row.
 
-| Packets/s | Recording | Sent | Received | Lost | Broken | Behind, s | Processor, % of one core | Memory, MB |
+| Packets/s | Recording | Sent | Received | Lost | Broken | Behind, s | CPU, % of one core | Memory, MB |
 |---|---|---|---|---|---|---|---|---|
 | 1,000 | no | 60,000 | 60,000 | 0 | 0 | 0.05 | 6 | 40 |
 | 9,997 | no | 600,000 | 600,000 | 0 | 0 | 0.00 | 8 | 42 |
