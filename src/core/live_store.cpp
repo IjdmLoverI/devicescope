@@ -73,6 +73,24 @@ void LiveStore::addEvent(Event event) {
     }
 }
 
+void LiveStore::setCommand(const CommandRecord& record) {
+    const std::scoped_lock lock(m_mutex);
+    const auto found = std::ranges::find(m_commands, record.id, &CommandRecord::id);
+    if (found != m_commands.end()) {
+        *found = record;
+        return;
+    }
+    m_commands.push_back(record);
+    if (m_commands.size() > kCommands) {
+        m_commands.pop_front();
+    }
+}
+
+std::vector<CommandRecord> LiveStore::commands() const {
+    const std::scoped_lock lock(m_mutex);
+    return {m_commands.begin(), m_commands.end()};
+}
+
 void LiveStore::setState(LinkState state, Message detail, int attempt,
                          std::chrono::milliseconds untilRetry) {
     const std::scoped_lock lock(m_mutex);

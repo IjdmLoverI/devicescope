@@ -54,9 +54,28 @@ void Worker::stop() {
     m_recorder.reset();
 }
 
-void Worker::send(quint64 id, const QByteArray& bytes) {
-    m_outgoing.emplace_back(id, bytes);
-    m_link.send(id, bytes);
+void Worker::send(const Command& command, quint64 id) {
+    const Micros at = now();
+    m_commands.add(command, id, m_store->wallMsAt(at), at);
+}
+
+void Worker::transmit(std::uint64_t id, const Bytes& bytes) {
+    const QByteArray copy = copyOf(bytes);
+    m_outgoing.emplace_back(id, copy);
+    m_link.send(id, copy);
+}
+
+void Worker::changed(const CommandRecord& record) {
+    if (!m_cancelled) {
+        m_store->setCommand(record);
+    }
+}
+
+void Worker::lateReply(const std::string& commandName, const std::string& reply) {
+    addEvent(EventKind::Command,
+             Message(QT_TRANSLATE_NOOP("Command", "A late answer to \"%1\" was not used: %2"),
+                     {commandName, reply}),
+             now());
 }
 
 void Worker::setRecorder(std::shared_ptr<Recorder> recorder) {
@@ -92,6 +111,7 @@ void Worker::onReceived(const QByteArray& bytes) {
 }
 
 void Worker::onInterrupted() {
+    m_commands.disconnected(now());
     if (!m_dataSinceRestart) {
         return;
     }
@@ -116,18 +136,19 @@ void Worker::onSent(quint64 id) {
     m_decoder.sent(at, viewOf(found->second), m_batch);
     m_outgoing.erase(found);
     publish();
+    m_commands.sent(id, at);
 }
 
 void Worker::onNotSent(quint64 id) {
     std::erase_if(m_outgoing, [id](const auto& item) { return item.first == id; });
-    addEvent(EventKind::Command,
-             Message(QT_TRANSLATE_NOOP("Command", "Not sent: there is no connection")), now());
+    m_commands.notSent(id, now());
 }
 
 void Worker::onIdle() {
     if (!m_recordedTime) { // a recording has its own time, see Decoder::feed()
         m_decoder.idle(now(), m_batch);
         publish();
+        m_commands.tick(now());
     }
     if (m_recorder && !m_recorder->active()) {
         const RecorderStatus status = m_recorder->status();
@@ -171,7 +192,16 @@ void Worker::publish() {
             break;
         }
     }
+    if (!m_commands.busy()) {
+        m_batch.clear();
+        return;
+    }
+    // An answer may start the next command, and that one writes to the batch again.
+    const std::vector<LogEntry> entries = std::exchange(m_batch.log, {});
     m_batch.clear();
+    for (const LogEntry& entry : entries) {
+        m_commands.received(entry);
+    }
 }
 
 void Worker::addEvent(EventKind kind, Message message, Micros at) {
@@ -248,8 +278,8 @@ void Engine::stop() {
     m_worker = nullptr;
 }
 
-void Engine::send(const QByteArray& bytes) {
-    inWorker([id = ++m_lastId, bytes](Worker& target) { target.send(id, bytes); });
+void Engine::send(const Command& command) {
+    inWorker([id = ++m_lastId, command](Worker& target) { target.send(command, id); });
 }
 
 void Engine::startRecording(const QString& file) {

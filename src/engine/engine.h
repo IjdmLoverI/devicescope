@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/command_queue.h"
 #include "engine/link.h"
 #include "engine/recorder.h"
 
@@ -11,7 +12,7 @@ namespace ds {
 
 /// The receiving side of one session. It lives in its own thread; other threads talk to it only
 /// through its event loop and read the results from the LiveStore.
-class Worker : public QObject {
+class Worker : public QObject, private CommandQueue::Owner {
     Q_OBJECT
 
 public:
@@ -23,10 +24,14 @@ public:
     // Only in the thread of the worker.
     void start();
     void stop();
-    void send(quint64 id, const QByteArray& bytes);
+    void send(const Command& command, quint64 id);
     void setRecorder(std::shared_ptr<Recorder> recorder);
 
 private:
+    void transmit(std::uint64_t id, const Bytes& bytes) override;
+    void changed(const CommandRecord& record) override;
+    void lateReply(const std::string& commandName, const std::string& reply) override;
+
     void onState(LinkState state, const Message& detail, int attempt,
                  std::chrono::milliseconds untilRetry);
     void onReceived(const QByteArray& bytes);
@@ -41,9 +46,11 @@ private:
     std::shared_ptr<LiveStore> m_store;
     Link m_link;
     Decoder m_decoder;
+    CommandQueue m_commands{*this};
     DecodedBatch m_batch;
     QTimer m_idleTimer{this};
     std::shared_ptr<Recorder> m_recorder;
+    /// Given to the connection, not yet reported as sent.
     std::deque<std::pair<quint64, QByteArray>> m_outgoing;
     std::optional<Micros> m_recordedTime;
     /// The last reason that was written as an event; the same reason is not repeated.
@@ -71,7 +78,8 @@ public:
     /// Data of the current or of the last session; null before the first one.
     [[nodiscard]] std::shared_ptr<const LiveStore> store() const { return m_store; }
 
-    void send(const QByteArray& bytes);
+    /// The result appears in LiveStore::commands().
+    void send(const Command& command);
 
     void startRecording(const QString& file);
     void stopRecording();

@@ -3,6 +3,8 @@ add_library(ds_core STATIC
     backoff.h
     bytes.cpp bytes.h
     checksum.cpp checksum.h
+    command.cpp command.h
+    command_queue.cpp command_queue.h
     decoder.cpp decoder.h
     device_simulator.cpp device_simulator.h
     history.cpp history.h

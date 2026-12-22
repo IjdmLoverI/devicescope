@@ -34,6 +34,7 @@ ds_add_test(tst_device_simulator LIBS ds_core)
 ds_add_test(tst_live LIBS ds_core)
 
 if(DS_BUILD_APP)
+    ds_add_test(tst_commands LIBS ds_engine)
     ds_add_test(tst_link LIBS ds_engine TIMEOUT 120)
     ds_add_test(tst_recording LIBS ds_engine TIMEOUT 180)
     ds_add_test(tst_window LIBS ds_gui TIMEOUT 240)

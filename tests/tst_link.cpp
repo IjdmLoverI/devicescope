@@ -506,7 +506,7 @@ void TestLink::startAndStopManyTimes() {
     Engine engine;
     for (int i = 0; i < 60; ++i) {
         engine.start(SimulatorSettings{.device = {.packetsPerSecond = 5000}}, weather(), kFast);
-        engine.send("PING\n");
+        engine.send(Command{.line = "PING"});
         QTest::qWait(i % 7);
         if (i % 3 == 0) {
             engine.stop();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/command.h"
 #include "core/history.h"
 
 #include <array>
@@ -67,6 +68,7 @@ public:
     using Clock = std::chrono::steady_clock;
     static constexpr std::size_t kLogEntries = 20'000;
     static constexpr std::size_t kEvents = 2'000;
+    static constexpr std::size_t kCommands = 200;
 
     LiveStore(PacketFormat format, std::int64_t wallStartMs);
 
@@ -81,6 +83,8 @@ public:
     // For the receiving thread.
     void apply(const DecodedBatch& batch, const Counters& counters);
     void addEvent(Event event);
+    /// Adds a command or replaces its earlier state.
+    void setCommand(const CommandRecord& record);
     void setState(LinkState state, Message detail = {}, int attempt = 0,
                   std::chrono::milliseconds untilRetry = std::chrono::milliseconds(0));
     /// A replay runs on the clock of the recording, not on ours.
@@ -96,6 +100,7 @@ public:
     [[nodiscard]] std::vector<NumberedLogEntry> logAfter(std::uint64_t after,
                                                          std::size_t limit) const;
     [[nodiscard]] std::vector<NumberedEvent> eventsAfter(std::uint64_t after) const;
+    [[nodiscard]] std::vector<CommandRecord> commands() const;
 
 private:
     struct RateSlot {
@@ -122,6 +127,7 @@ private:
     std::uint64_t m_logCount = 0;
     std::deque<Event> m_events;
     std::uint64_t m_eventCount = 0;
+    std::deque<CommandRecord> m_commands;
 };
 
 } // namespace ds
