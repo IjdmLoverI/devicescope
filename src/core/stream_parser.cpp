@@ -1,10 +1,15 @@
 #include "core/stream_parser.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace ds {
 
-StreamParser::StreamParser(PacketFormat format) : m_format(std::move(format)) {}
+StreamParser::StreamParser(PacketFormat format) : m_format(std::move(format)) {
+    if (m_format.start.empty() || m_format.fields.empty()) {
+        throw std::invalid_argument("A packet needs start bytes and fields");
+    }
+}
 
 void StreamParser::feed(ByteView bytes, PacketSink& sink) {
     m_buffer.insert(m_buffer.end(), bytes.begin(), bytes.end());

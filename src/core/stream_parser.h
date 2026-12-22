@@ -39,6 +39,8 @@ public:
 /// Between calls the parser holds back less than two packets of the maximum size.
 class StreamParser {
 public:
+    /// Throws std::invalid_argument for a format without start bytes or fields. The loader never
+    /// makes such a format.
     explicit StreamParser(PacketFormat format);
 
     void feed(ByteView bytes, PacketSink& sink);

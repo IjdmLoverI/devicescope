@@ -200,11 +200,12 @@ ByteOrder Reader::byteOrder(const Json& value, const std::string& path) const {
 
 FieldType Reader::fieldType(const Json& value, const std::string& path) const {
     const std::string name = text(value, path);
-    const auto* const found = std::ranges::find(kTypes, std::string_view(name), &TypeName::text);
-    if (found == kTypes.end()) {
-        fail(value, path, Message(kUnknownValue, {name, kTypeNames}));
+    for (const TypeName& type : kTypes) {
+        if (type.text == name) {
+            return type.type;
+        }
     }
-    return found->type;
+    fail(value, path, Message(kUnknownValue, {name, kTypeNames}));
 }
 
 Bytes Reader::startBytes(const Json& value) const {
