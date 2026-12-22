@@ -98,7 +98,7 @@ jobs:
           sudo sysctl vm.mmap_rnd_bits=28
       # With the ready-made Qt the sanitizer cannot see the locks inside Qt and reports races that
       # do not exist. So Qt itself is built with the sanitizer, once, and kept in the cache.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: qt
         with:
           path: ~/qt-tsan
@@ -122,6 +122,12 @@ jobs:
           mkdir ../build-serial && cd ../build-serial
           "$HOME/qt-tsan/bin/qt-configure-module" ../qtserialport-everywhere-src-$QT_VERSION > /dev/null
           cmake --build . --parallel && cmake --install . > /dev/null
+      # Saved at once: a failed test later must not throw this long build away.
+      - uses: actions/cache/save@v4
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: ~/qt-tsan
+          key: qt-tsan-${{ env.QT_VERSION }}-1
       - uses: actions/cache@v4
         with:
           path: .deps

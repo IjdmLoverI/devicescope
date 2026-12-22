@@ -4,6 +4,7 @@
 #include "engine/source_settings.h"
 
 #include <QSerialPort>
+#include <QTimer>
 
 namespace ds {
 
@@ -23,6 +24,7 @@ private:
     SerialSettings m_settings;
     std::shared_ptr<std::optional<PortIdentity>> m_device;
     QSerialPort m_port;
+    QTimer m_presence{this};
 };
 
 } // namespace ds

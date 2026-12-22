@@ -421,7 +421,14 @@ void TestLink::serialOverPseudoTerminal() {
     // The device is pulled out.
     ::close(device);
     ::close(terminal);
-    QTRY_VERIFY_WITH_TIMEOUT(watched.count(LinkState::Waiting) >= 2, 3000);
+    const bool noticed =
+        QTest::qWaitFor([&] { return watched.count(LinkState::Waiting) >= 2; }, 3000);
+    QStringList history;
+    for (const State& state : watched.states) {
+        history += QString::number(static_cast<int>(state.state)) + QLatin1Char(' ') +
+                   QString::fromStdString(state.detail);
+    }
+    QVERIFY2(noticed, qPrintable(history.join(QStringLiteral("; "))));
     watched.link.stop();
     QCOMPARE(watched.state(), LinkState::Stopped);
 #else

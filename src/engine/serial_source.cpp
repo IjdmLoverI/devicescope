@@ -1,11 +1,13 @@
 #include "engine/serial_source.h"
 
+#include <QFileInfo>
 #include <QSerialPortInfo>
 
 namespace ds {
 
 namespace {
 
+constexpr std::chrono::milliseconds kPresenceCheck{500};
 constexpr qint64 kReadBuffer = qint64{1024} * 1024;
 
 std::vector<PortIdentity> availablePorts() {
@@ -41,6 +43,16 @@ SerialSource::SerialSource(SerialSettings settings,
         // Before the port is open, open() itself reports the error.
         if (error != QSerialPort::NoError && m_port.isOpen()) {
             fail(systemMessage(m_port.errorString()));
+        }
+    });
+    // On Linux a pulled out device may give no error at all: reading just returns nothing, and
+    // Qt keeps quiet about it. But its file in /dev goes away.
+    m_presence.setInterval(kPresenceCheck);
+    connect(&m_presence, &QTimer::timeout, this, [this] {
+        const QString name = m_port.portName();
+        const bool absolute = name.startsWith(QLatin1Char('/'));
+        if (!QFileInfo::exists(absolute ? name : QStringLiteral("/dev/") + name)) {
+            fail(Message(QT_TRANSLATE_NOOP("Link", "The device is not plugged in")));
         }
     });
 }
@@ -97,10 +109,14 @@ void SerialSource::open() {
             }
         }
     }
+#ifdef Q_OS_UNIX
+    m_presence.start();
+#endif
     emit opened();
 }
 
 void SerialSource::close() {
+    m_presence.stop();
     m_port.disconnect(this);
     if (m_port.isOpen()) {
         m_port.close();
