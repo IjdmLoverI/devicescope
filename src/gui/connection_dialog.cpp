@@ -3,6 +3,7 @@
 #include "gui/text.h"
 
 #include <QBoxLayout>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDialogButtonBox>
@@ -80,15 +81,20 @@ ConnectionDialog::ConnectionDialog(QSettings& settings, QWidget* parent)
     });
 
     for (const BuiltInFormat& item : builtInFormats()) {
-        m_format->addItem(QString::fromStdString(item.format.name), item.file);
+        m_format->addItem(formatName(item.format), item.file);
     }
-    connect(m_format, &QComboBox::currentIndexChanged, this, &ConnectionDialog::showFormat);
+    connect(m_format, &QComboBox::currentIndexChanged, this, [this] {
+        m_error->clear();
+        showFormat();
+    });
     auto* const open = new QPushButton(tr("Open file…"));
     open->setAutoDefault(false);
     connect(open, &QPushButton::clicked, this, &ConnectionDialog::askFormat);
     auto* const formatRow = new QHBoxLayout;
     formatRow->addWidget(m_format, 1);
     formatRow->addWidget(open);
+    m_formatText->setTextFormat(Qt::PlainText); // these texts come from a file
+    m_error->setTextFormat(Qt::PlainText);
     m_formatText->setWordWrap(true);
     m_formatText->setProperty("muted", true);
     m_formatText->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -203,6 +209,17 @@ QWidget* ConnectionDialog::buildSerialPage() {
     m_flow->addItem(QStringLiteral("XON/XOFF"),
                     static_cast<int>(SerialSettings::FlowControl::Software));
 
+    m_raiseLines = new QCheckBox(tr("Raise DTR and RTS"));
+    m_raiseLines->setToolTip(
+        toolTipText(tr("Many USB boards send nothing until these two lines are up. Switch it off "
+                       "for a board that restarts at every connection.")));
+#ifndef Q_OS_WIN
+    m_raiseLines->hide(); // here the system raises them on its own
+#endif
+    auto* const flowRow = new QHBoxLayout;
+    flowRow->addWidget(m_flow, 1);
+    flowRow->addWidget(m_raiseLines);
+
     auto* const page = new QWidget;
     auto* const form = new QFormLayout(page);
     form->setContentsMargins(0, 0, 0, 0);
@@ -210,7 +227,7 @@ QWidget* ConnectionDialog::buildSerialPage() {
     form->addRow(tr("Port"), portRow);
     form->addRow(tr("Speed, baud"), m_baud);
     form->addRow(tr("Data, parity, stop"), bitsRow);
-    form->addRow(tr("Flow control"), m_flow);
+    form->addRow(tr("Flow control"), flowRow);
     return page;
 }
 
@@ -239,6 +256,9 @@ QWidget* ConnectionDialog::buildUdpPage() {
     form->addRow(tr("Listen on port"), m_udpListen);
     form->addRow(tr("Send commands to"), m_udpHost);
     form->addRow(tr("Its port number"), m_udpPort);
+    auto* const firewall = new QLabel(tr("Nothing arrives? A firewall may block the program."));
+    firewall->setProperty("muted", true);
+    form->addRow(QString(), firewall);
     return page;
 }
 
@@ -247,7 +267,7 @@ void ConnectionDialog::fillPorts() {
     m_port->clear();
     for (const SerialPortItem& port : serialPorts()) {
         m_port->addItem(port.name);
-        m_port->setItemData(m_port->count() - 1, port.description, Qt::ToolTipRole);
+        m_port->setItemData(m_port->count() - 1, toolTipText(port.description), Qt::ToolTipRole);
     }
     if (!before.isEmpty()) {
         m_port->setCurrentText(before);
@@ -273,26 +293,30 @@ bool ConnectionDialog::openFormat(const QString& file) {
     }
     m_ownFormat = std::get<PacketFormat>(std::move(result));
     m_ownFile = file;
+    addOwnItem(formatName(*m_ownFormat) + QStringLiteral(" (") + QFileInfo(file).fileName() +
+               QLatin1Char(')'));
+    return true;
+}
+
+void ConnectionDialog::addOwnItem(const QString& name) {
     if (const int old = m_format->findData(QString()); old >= 0) {
         m_format->removeItem(old);
     }
-    m_format->addItem(QString::fromStdString(m_ownFormat->name) + QStringLiteral(" (") +
-                          QFileInfo(file).fileName() + QLatin1Char(')'),
-                      QString());
+    m_format->addItem(name, QString());
     m_format->setCurrentIndex(m_format->count() - 1);
     m_error->clear();
     showFormat();
-    return true;
 }
 
 void ConnectionDialog::showFormat() {
     const QString file = m_format->currentData().toString();
-    const PacketFormat* format = m_ownFormat ? &*m_ownFormat : nullptr;
+    const PacketFormat* format = file.isEmpty() && m_ownFormat ? &*m_ownFormat : nullptr;
     for (const BuiltInFormat& item : builtInFormats()) {
         if (item.file == file) {
             format = &item.format;
         }
     }
+    m_formatText->clear();
     if (format != nullptr) {
         m_choice.format = *format;
         QStringList names;
@@ -300,6 +324,7 @@ void ConnectionDialog::showFormat() {
             names += fieldLabel(field);
         }
         m_formatText->setText(tr("Fields: %1").arg(names.join(QStringLiteral(", "))));
+        m_formatText->setToolTip(toolTipText(QString::fromStdString(format->description)));
     }
 }
 
@@ -319,6 +344,7 @@ void ConnectionDialog::load() {
     selectData(m_parity, value("parity", 0).toInt());
     selectData(m_stopBits, value("stopBits", 1).toInt());
     selectData(m_flow, value("flow", 0).toInt());
+    m_raiseLines->setChecked(value("raiseLines", true).toBool());
     m_tcpHost->setText(value("tcpHost", QString()).toString());
     m_tcpPort->setValue(value("tcpPort", 4001).toInt());
     m_udpListen->setValue(value("udpListen", 5005).toInt());
@@ -330,14 +356,17 @@ void ConnectionDialog::load() {
     selectData(m_kind, value("kind", Simulator).toInt());
     m_pages->setCurrentIndex(m_kind->currentData().toInt());
     const QString file = value("format", QString()).toString();
-    const QString ownFile = value("formatFile", QString()).toString();
+    m_ownFile = value("formatFile", QString()).toString();
     m_settings.endGroup();
-    if (!ownFile.isEmpty() && QFile::exists(ownFile) && file.isEmpty()) {
-        openFormat(ownFile);
+    if (!m_ownFile.isEmpty() && file.isEmpty()) {
+        // The item is there even when the file is not: another format in its place would turn all
+        // packets into broken ones without a word.
+        addOwnItem(QFileInfo(m_ownFile).fileName());
+        openFormat(m_ownFile);
     } else {
         selectData(m_format, file);
+        showFormat();
     }
-    showFormat();
 }
 
 void ConnectionDialog::save() {
@@ -351,6 +380,7 @@ void ConnectionDialog::save() {
     m_settings.setValue(QStringLiteral("parity"), m_parity->currentData());
     m_settings.setValue(QStringLiteral("stopBits"), m_stopBits->currentData());
     m_settings.setValue(QStringLiteral("flow"), m_flow->currentData());
+    m_settings.setValue(QStringLiteral("raiseLines"), m_raiseLines->isChecked());
     m_settings.setValue(QStringLiteral("tcpHost"), m_tcpHost->text().trimmed());
     m_settings.setValue(QStringLiteral("tcpPort"), m_tcpPort->value());
     m_settings.setValue(QStringLiteral("udpListen"), m_udpListen->value());
@@ -410,6 +440,7 @@ std::optional<SourceSettings> ConnectionDialog::readSource() {
         serial.stopBits = m_stopBits->currentData().toInt();
         serial.flowControl =
             static_cast<SerialSettings::FlowControl>(m_flow->currentData().toInt());
+        serial.raiseLines = m_raiseLines->isChecked();
         return serial;
     }
     case Tcp: {
@@ -428,6 +459,10 @@ std::optional<SourceSettings> ConnectionDialog::readSource() {
 }
 
 void ConnectionDialog::accept() {
+    // The stick with the file may have been plugged in since the window was opened.
+    if (m_format->currentData().toString().isEmpty() && !m_ownFormat && !openFormat(m_ownFile)) {
+        return;
+    }
     std::optional<SourceSettings> source = readSource();
     if (!source) {
         return;

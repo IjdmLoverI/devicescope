@@ -4,6 +4,7 @@
 
 #include <QDialog>
 
+class QCheckBox;
 class QComboBox;
 class QFormLayout;
 class QLabel;
@@ -54,6 +55,7 @@ private:
     QWidget* buildUdpPage();
     void fillPorts();
     void askFormat();
+    void addOwnItem(const QString& name);
     void showFormat();
     void load();
     void save();
@@ -62,6 +64,7 @@ private:
 
     QSettings& m_settings;
     ConnectionChoice m_choice;
+    /// Empty while the file is missing or has a mistake.
     std::optional<PacketFormat> m_ownFormat;
     QString m_ownFile;
 
@@ -77,6 +80,7 @@ private:
     QComboBox* m_parity = nullptr;
     QComboBox* m_stopBits = nullptr;
     QComboBox* m_flow = nullptr;
+    QCheckBox* m_raiseLines = nullptr;
 
     QLineEdit* m_tcpHost = nullptr;
     QSpinBox* m_tcpPort = nullptr;
