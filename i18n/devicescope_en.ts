@@ -2,6 +2,16 @@
 <!DOCTYPE TS>
 <TS version="2.1" language="en" sourcelanguage="en">
 <context>
+    <name>ds::LogModel</name>
+    <message numerus="yes">
+        <source>… and %n more byte(s)</source>
+        <translation>
+            <numerusform>… and %n more byte</numerusform>
+            <numerusform>… and %n more bytes</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>ds::MainWindow</name>
     <message numerus="yes">
         <source>%n second(s)</source>
@@ -18,10 +28,10 @@
         </translation>
     </message>
     <message numerus="yes">
-        <source>%n more graph(s): make the window higher</source>
+        <source>%n more graph(s): make the window taller</source>
         <translation>
-            <numerusform>%n more graph: make the window higher</numerusform>
-            <numerusform>%n more graphs: make the window higher</numerusform>
+            <numerusform>%n more graph: make the window taller</numerusform>
+            <numerusform>%n more graphs: make the window taller</numerusform>
         </translation>
     </message>
 </context>

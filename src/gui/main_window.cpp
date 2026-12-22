@@ -23,6 +23,7 @@
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QStyle>
+#include <QStyleHints>
 #include <QTabBar>
 #include <QTabWidget>
 #include <QTableView>
@@ -42,16 +43,10 @@ QTableView* makeTable(QAbstractItemModel* model, const QString& name) {
     auto* const view = new QTableView;
     view->setObjectName(name);
     view->setModel(model);
-    view->setShowGrid(false);
-    view->setWordWrap(false);
-    view->setSelectionBehavior(QAbstractItemView::SelectRows);
-    view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    setUpTable(*view);
     view->setVerticalScrollMode(QAbstractItemView::ScrollPerItem);
-    view->verticalHeader()->hide();
     view->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     view->verticalHeader()->setDefaultSectionSize(view->fontMetrics().height() + 8);
-    view->horizontalHeader()->setHighlightSections(false);
-    view->horizontalHeader()->setStretchLastSection(true);
     return view;
 }
 
@@ -87,6 +82,13 @@ MainWindow::MainWindow(const QString& dataFolder, QWidget* parent)
 
     connect(m_values, &ValuesModel::shownChanged, m_graph, &GraphWidget::setFieldShown);
     connect(m_graph, &GraphWidget::viewChanged, this, &MainWindow::updateGraphControls);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this,
+            [this](Qt::ColorScheme scheme) {
+                const bool dark = scheme == Qt::ColorScheme::Dark;
+                if (m_theme == ThemeChoice::System && dark != Theme::current().dark) {
+                    applyColors(*qApp, dark);
+                }
+            });
     connect(&m_fastTimer, &QTimer::timeout, this, &MainWindow::refreshFast);
     connect(&m_slowTimer, &QTimer::timeout, this, &MainWindow::refreshSlow);
     m_fastTimer.start(kFast);
@@ -107,7 +109,7 @@ QString MainWindow::recordingsFile() const {
 void MainWindow::buildMenus() {
     m_sessionMenu = menuBar()->addMenu(QString());
     m_demoAction =
-        m_sessionMenu->addAction(QString(), QKeySequence(Qt::Key_F5), this, &MainWindow::startDemo);
+        m_sessionMenu->addAction(QString(), QKeySequence(Qt::Key_F5), this, &MainWindow::askDemo);
     m_connectAction = m_sessionMenu->addAction(QString(), QKeySequence(Qt::CTRL | Qt::Key_N), this,
                                                &MainWindow::askConnection);
     m_stopAction = m_sessionMenu->addAction(QString(), QKeySequence(Qt::CTRL | Qt::Key_Period),
@@ -163,7 +165,7 @@ void MainWindow::buildToolBar() {
     bar->addWidget(m_stopButton);
     bar->addWidget(m_recordButton);
     bar->addSeparator();
-    connect(m_demoButton, &QPushButton::clicked, this, &MainWindow::startDemo);
+    connect(m_demoButton, &QPushButton::clicked, this, &MainWindow::askDemo);
     connect(m_connectButton, &QPushButton::clicked, this, &MainWindow::askConnection);
     connect(m_stopButton, &QPushButton::clicked, this, &MainWindow::stop);
     connect(m_recordButton, &QPushButton::clicked, this, &MainWindow::setRecording);
@@ -171,6 +173,7 @@ void MainWindow::buildToolBar() {
     m_stateMark = new QLabel;
     m_stateMark->setFixedSize(12, 12);
     m_state = new QLabel;
+    m_state->setTextFormat(Qt::PlainText);
     QFont bold = m_state->font();
     bold.setWeight(QFont::DemiBold);
     m_state->setFont(bold);
@@ -238,7 +241,7 @@ QWidget* MainWindow::buildWelcomePage() {
     m_welcomeDemo = new QPushButton;
     m_welcomeDemo->setProperty("primary", true);
     m_welcomeConnect = new QPushButton;
-    connect(m_welcomeDemo, &QPushButton::clicked, this, &MainWindow::startDemo);
+    connect(m_welcomeDemo, &QPushButton::clicked, this, &MainWindow::askDemo);
     connect(m_welcomeConnect, &QPushButton::clicked, this, &MainWindow::askConnection);
 
     auto* const page = new QWidget;
@@ -327,7 +330,12 @@ void MainWindow::buildLayout() {
 
     m_eventsView = makeTable(m_events, QStringLiteral("eventsView"));
     m_sessions = new SessionsPage(recordingsFile());
-    connect(m_sessions, &SessionsPage::playRequested, this, &MainWindow::play);
+    connect(m_sessions, &SessionsPage::playRequested, this,
+            [this](const SessionInfo& session, double speed) {
+                if (mayEndRecording()) {
+                    play(session, speed);
+                }
+            });
     m_send = new SendPage(m_settings);
     connect(m_send, &SendPage::sendRequested, this,
             [this](const Command& command) { m_engine.send(command); });
@@ -406,6 +414,10 @@ void MainWindow::setTexts() {
     m_tabs->setTabText(3, tr("Recordings"));
     m_tabs->setTabText(4, tr("Web view"));
     m_valuesView->setAccessibleName(tr("Current values"));
+    m_graph->setAccessibleName(tr("Graph"));
+    for (QAction* const action : findChildren<QAction*>(QStringLiteral("copyRows"))) {
+        action->setText(tr("Copy the rows"));
+    }
     updateGraphControls();
     updateButtons();
 }
@@ -434,6 +446,7 @@ void MainWindow::setLanguage(const QString& code) {
 }
 
 void MainWindow::setTheme(ThemeChoice choice) {
+    m_theme = choice;
     applyTheme(*qApp, choice);
     for (QAction* const action : m_themes->actions()) {
         action->setChecked(action->data().toInt() == static_cast<int>(choice));
@@ -484,7 +497,39 @@ void MainWindow::startDemo() {
     start(choice);
 }
 
+void MainWindow::askDemo() {
+    if (mayEndRecording()) {
+        startDemo();
+    }
+}
+
+bool MainWindow::recordingNow() const {
+    const std::optional<RecorderStatus> recording = m_engine.recording();
+    return recording && (recording->state == RecorderStatus::State::Starting ||
+                         recording->state == RecorderStatus::State::Recording);
+}
+
+/// A new session, a replay or closing the window ends the recording, and nobody should lose the
+/// rest of a night to one key or a double click.
+bool MainWindow::mayEndRecording() {
+    if (!recordingNow()) {
+        return true;
+    }
+    QMessageBox box(QMessageBox::Question, tr("A recording is running"),
+                    tr("This will end the recording. What is recorded so far is saved."),
+                    QMessageBox::NoButton, this);
+    const QPushButton* const end = box.addButton(tr("End the recording"), QMessageBox::AcceptRole);
+    QPushButton* const keep = box.addButton(tr("Keep recording"), QMessageBox::RejectRole);
+    box.setDefaultButton(keep);
+    box.setEscapeButton(keep);
+    box.exec();
+    return box.clickedButton() == end;
+}
+
 void MainWindow::askConnection() {
+    if (!mayEndRecording()) {
+        return;
+    }
     ConnectionDialog dialog(m_settings, this);
     if (dialog.exec() == QDialog::Accepted) {
         start(dialog.choice());
@@ -499,7 +544,10 @@ void MainWindow::start(const ConnectionChoice& choice) {
 void MainWindow::play(const SessionInfo& session, double speed) {
     FormatResult format = parsePacketFormat(session.formatJson.toStdString());
     if (const auto* const error = std::get_if<FormatError>(&format)) {
-        QMessageBox::warning(this, tr("Replay"), translated(*error));
+        QMessageBox box(QMessageBox::Warning, tr("Replay"), translated(*error), QMessageBox::Ok,
+                        this);
+        box.setTextFormat(Qt::PlainText);
+        box.exec();
         return;
     }
     m_engine.start(ReplaySettings{.database = recordingsFile(),
@@ -540,6 +588,11 @@ void MainWindow::setRecording(bool on) {
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {
+    // The question must not hold up a computer that is shutting down.
+    if (!qApp->isSavingSession() && !mayEndRecording()) {
+        event->ignore();
+        return;
+    }
     m_settings.setValue(QStringLiteral("geometry"), saveGeometry());
     m_settings.setValue(QStringLiteral("columns"), m_columns->saveState());
     m_settings.setValue(QStringLiteral("rows"), m_rows->saveState());
@@ -608,7 +661,7 @@ void MainWindow::showStatus(const LiveStatus& status) {
             }
         }
         if (parts.isEmpty() && status.state == LinkState::Connected) {
-            parts += QString::fromStdString(format.name);
+            parts += formatName(format);
         }
     }
     const bool alarm = !parts.isEmpty() && m_store &&
@@ -658,7 +711,7 @@ void MainWindow::showRecording() {
         return;
     }
     using State = RecorderStatus::State;
-    const bool active = recording->state == State::Starting || recording->state == State::Recording;
+    const bool active = recordingNow();
     QString text;
     if (active) {
         text = QStringLiteral("● ") + tr("Recording %1, %2")
@@ -681,18 +734,20 @@ void MainWindow::showRecording() {
         m_recordingText->setProperty("error", alarm);
         m_recordingText->style()->polish(m_recordingText);
     }
+    if (active && recording->session > 0 && recording->session != m_listedRecording) {
+        m_listedRecording = recording->session;
+        m_sessions->reload(m_listedRecording);
+    }
     if (!active && !m_recordingEndShown) {
         m_recordingEndShown = true;
+        m_listedRecording = 0;
         m_sessions->reload(0);
     }
 }
 
 void MainWindow::updateButtons() {
     const bool running = m_engine.running();
-    const std::optional<RecorderStatus> recording = m_engine.recording();
-    const bool active = recording && (recording->state == RecorderStatus::State::Starting ||
-                                      recording->state == RecorderStatus::State::Recording);
-    m_demoButton->setVisible(m_store != nullptr);
+    const bool active = recordingNow();
     m_stopButton->setEnabled(running);
     m_stopAction->setEnabled(running);
     const bool canRecord = running && !m_replay;
@@ -735,7 +790,7 @@ void MainWindow::resizeEvent(QResizeEvent* event) {
 void MainWindow::showGraphHint() {
     const int hidden = m_graph->hiddenGraphs(); // nobody should look for a chosen field in vain
     m_graphHint->setFullText(hidden > 0
-                                 ? tr("%n more graph(s): make the window higher", nullptr, hidden)
+                                 ? tr("%n more graph(s): make the window taller", nullptr, hidden)
                                  : tr("Wheel: zoom. Drag: move. Double click: back to now."));
 }
 

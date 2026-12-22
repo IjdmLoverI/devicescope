@@ -19,6 +19,7 @@ Theme makeTheme(bool dark) {
     theme.grid = dark ? 0x303030 : 0xE7E7E7;
     theme.border = dark ? 0x3A3D40 : 0xD3D6DA;
     theme.accent = dark ? 0x338CED : 0x2370CD;
+    theme.fill = 0x2370CD;
     theme.good = 0x0AAC23;
     theme.warning = 0xFBB315;
     theme.bad = 0xDC3C3D;
@@ -49,7 +50,7 @@ QPalette paletteOf(const Theme& theme) {
     palette.setColor(QPalette::ToolTipBase, theme.panel);
     palette.setColor(QPalette::ToolTipText, theme.text);
     palette.setColor(QPalette::PlaceholderText, theme.muted);
-    palette.setColor(QPalette::Highlight, theme.accent);
+    palette.setColor(QPalette::Highlight, theme.fill);
     palette.setColor(QPalette::HighlightedText, Qt::white);
     palette.setColor(QPalette::Link, theme.accent);
     palette.setColor(QPalette::Mid, theme.border);
@@ -74,7 +75,7 @@ QString styleSheetOf(const Theme& theme) {
         QPushButton:focus { border: 2px solid %4; padding: 4px 11px; }
         QPushButton:pressed, QPushButton:checked { background: %5; }
         QPushButton:disabled { color: %6; }
-        QPushButton[primary="true"] { background: %4; border-color: %4; color: white;
+        QPushButton[primary="true"] { background: %9; border-color: %9; color: white;
                                       font-weight: 600; }
         QPushButton[primary="true"]:hover { background: %7; }
         QPushButton[primary="true"]:focus { border: 2px solid %1; }
@@ -102,8 +103,8 @@ QString styleSheetOf(const Theme& theme) {
         #panel, #graphPage { background: %2; }
     )")
         .arg(theme.text.name(), theme.panel.name(), theme.border.name(), theme.accent.name(),
-             theme.grid.name(), theme.muted.name(), theme.accent.darker(115).name(),
-             theme.badText.name());
+             theme.grid.name(), theme.muted.name(), theme.fill.darker(115).name(),
+             theme.badText.name(), theme.fill.name());
 }
 
 bool systemIsDark() {
@@ -131,8 +132,11 @@ void applyTheme(QApplication& app, ThemeChoice choice) {
         hints->setColorScheme(Qt::ColorScheme::Dark);
         break;
     }
-    const bool dark =
-        choice == ThemeChoice::Dark || (choice == ThemeChoice::System && systemIsDark());
+    applyColors(app,
+                choice == ThemeChoice::Dark || (choice == ThemeChoice::System && systemIsDark()));
+}
+
+void applyColors(QApplication& app, bool dark) {
     activeTheme() = makeTheme(dark);
     if (app.style()->name() != QLatin1String("fusion")) {
         QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));

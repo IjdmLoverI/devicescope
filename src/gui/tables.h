@@ -9,7 +9,13 @@
 #include <memory>
 #include <set>
 
+class QTableView;
+
 namespace ds {
+
+/// What all tables of the window have in common: whole rows, a quiet look, Tab goes on to the next
+/// part of the window, and Ctrl+C copies the chosen rows.
+void setUpTable(QTableView& table);
 
 /// Current values of all fields. The check box chooses the fields of the graph.
 class ValuesModel final : public QAbstractTableModel {
@@ -67,7 +73,9 @@ public:
                                       int role) const override;
 
 private:
-    [[nodiscard]] QString bytesText(const LogEntry& entry) const;
+    [[nodiscard]] QString bytesText(ByteView bytes) const;
+    [[nodiscard]] QString rowText(const LogEntry& entry) const;
+    [[nodiscard]] QString wholeEntry(const LogEntry& entry) const;
 
     std::shared_ptr<const LiveStore> m_store;
     std::deque<NumberedLogEntry> m_rows;
@@ -110,6 +118,8 @@ public:
     /// `active` is the session that is being recorded now, or 0.
     void setSessions(std::vector<SessionInfo> sessions, qint64 active);
     [[nodiscard]] const SessionInfo* at(int row) const;
+    /// It is being recorded now by this window.
+    [[nodiscard]] bool isActive(const SessionInfo& info) const { return info.id == m_active; }
 
     [[nodiscard]] int rowCount(const QModelIndex& parent = {}) const override;
     [[nodiscard]] int columnCount(const QModelIndex& parent = {}) const override;
@@ -119,6 +129,8 @@ public:
 
 private:
     std::vector<SessionInfo> m_sessions;
+    /// The names of the packet formats in Ukrainian; a recording keeps the whole description.
+    std::vector<QString> m_namesUk;
     qint64 m_active = 0;
 };
 

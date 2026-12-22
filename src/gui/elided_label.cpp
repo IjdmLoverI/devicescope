@@ -1,13 +1,17 @@
 #include "gui/elided_label.h"
 
+#include "gui/text.h"
+
 namespace ds {
 
-ElidedLabel::ElidedLabel(QWidget* parent) : QLabel(parent) {}
+ElidedLabel::ElidedLabel(QWidget* parent) : QLabel(parent) {
+    setTextFormat(Qt::PlainText);
+}
 
 void ElidedLabel::setFullText(const QString& text) {
     if (text != m_text) {
         m_text = text;
-        setToolTip(text);
+        setToolTip(toolTipText(text));
         setAccessibleName(text);
         updateGeometry();
         elide();

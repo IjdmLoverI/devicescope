@@ -47,6 +47,10 @@
         <source>The session was stopped</source>
         <translation>Сеанс зупинено</translation>
     </message>
+    <message>
+        <source>A late answer to &quot;%1&quot; was not used. It has %3 bytes and begins with: %2</source>
+        <translation>Запізнілу відповідь на «%1» не використано. У ній %3 байтів, початок: %2</translation>
+    </message>
 </context>
 <context>
     <name>FormatError</name>
@@ -261,6 +265,14 @@
     <message>
         <source>GB</source>
         <translation>ГБ</translation>
+    </message>
+    <message>
+        <source>Simulator</source>
+        <translation>Симулятор</translation>
+    </message>
+    <message>
+        <source>baud</source>
+        <translation>бод</translation>
     </message>
 </context>
 <context>
@@ -483,6 +495,18 @@
         <source>Enter the address of the device</source>
         <translation>Вкажіть адресу пристрою</translation>
     </message>
+    <message>
+        <source>Raise DTR and RTS</source>
+        <translation>Вмикати DTR і RTS</translation>
+    </message>
+    <message>
+        <source>Many USB boards send nothing until these two lines are up. Switch it off for a board that restarts at every connection.</source>
+        <translation>Багато USB-плат мовчать, доки ці дві лінії не ввімкнено. Вимкніть це для плати, яка перезапускається за кожного з'єднання.</translation>
+    </message>
+    <message>
+        <source>Nothing arrives? A firewall may block the program.</source>
+        <translation>Нічого не надходить? Програму може блокувати брандмауер.</translation>
+    </message>
 </context>
 <context>
     <name>ds::EventsModel</name>
@@ -497,10 +521,6 @@
 </context>
 <context>
     <name>ds::GraphWidget</name>
-    <message>
-        <source>Graph</source>
-        <translation>Графік</translation>
-    </message>
     <message>
         <source>Choose at least one field in the table</source>
         <translation>Виберіть у таблиці хоча б одне поле</translation>
@@ -551,6 +571,14 @@
     <message>
         <source>← cut packet</source>
         <translation>← обрізаний</translation>
+    </message>
+    <message numerus="yes">
+        <source>… and %n more byte(s)</source>
+        <translation>
+            <numerusform>… і ще %n байт</numerusform>
+            <numerusform>… і ще %n байти</numerusform>
+            <numerusform>… і ще %n байтів</numerusform>
+        </translation>
     </message>
 </context>
 <context>
@@ -769,8 +797,32 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
         <source>Web view</source>
         <translation>Вебперегляд</translation>
     </message>
+    <message>
+        <source>Graph</source>
+        <translation>Графік</translation>
+    </message>
+    <message>
+        <source>Copy the rows</source>
+        <translation>Копіювати рядки</translation>
+    </message>
+    <message>
+        <source>A recording is running</source>
+        <translation>Триває запис</translation>
+    </message>
+    <message>
+        <source>This will end the recording. What is recorded so far is saved.</source>
+        <translation>Ця дія завершить запис. Усе, що вже записано, збережено.</translation>
+    </message>
+    <message>
+        <source>End the recording</source>
+        <translation>Завершити запис</translation>
+    </message>
+    <message>
+        <source>Keep recording</source>
+        <translation>Записувати далі</translation>
+    </message>
     <message numerus="yes">
-        <source>%n more graph(s): make the window higher</source>
+        <source>%n more graph(s): make the window taller</source>
         <translation>
             <numerusform>Ще %n графік: збільште вікно у висоту</numerusform>
             <numerusform>Ще %n графіки: збільште вікно у висоту</numerusform>
@@ -872,10 +924,6 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
         <translation>записується</translation>
     </message>
     <message>
-        <source>interrupted</source>
-        <translation>перерваний</translation>
-    </message>
-    <message>
         <source>Started</source>
         <translation>Початок</translation>
     </message>
@@ -898,6 +946,10 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
     <message>
         <source>State</source>
         <translation>Стан</translation>
+    </message>
+    <message>
+        <source>not finished</source>
+        <translation>не завершено</translation>
     </message>
 </context>
 <context>
@@ -1029,12 +1081,12 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
         <translation>Код доступу: %1</translation>
     </message>
     <message>
-        <source>Everybody in your network who has the code can see the values. The connection is not encrypted, so do this only in a network you trust. The page cannot send commands.</source>
-        <translation>Значення бачить кожен у вашій мережі, хто має код. З'єднання не шифрується, тому робіть це лише в мережі, якій довіряєте. Надсилати команди сторінка не може.</translation>
-    </message>
-    <message>
         <source>A light page with the current values and a graph. Other devices cannot open it, and it cannot send commands.</source>
         <translation>Легка сторінка з поточними значеннями та графіком. Інші пристрої не можуть її відкрити, і вона не може надсилати команди.</translation>
+    </message>
+    <message>
+        <source>Everybody in your network who has the code can see the values. The connection is not encrypted, so do this only in a network you trust. The page cannot send commands. If a phone does not open the page, a firewall may block the program: Windows asks about it at the first start, and the answer can need an administrator.</source>
+        <translation>Значення бачить кожен у вашій мережі, хто має код. З'єднання не шифрується, тому робіть це лише в мережі, якій довіряєте. Надсилати команди сторінка не може. Якщо телефон не відкриває сторінку, програму може блокувати брандмауер: Windows запитує про це під час першого запуску, і для дозволу може знадобитися адміністратор.</translation>
     </message>
 </context>
 </TS>

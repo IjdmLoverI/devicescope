@@ -97,12 +97,12 @@ enum class CommandState { Queued, Sending, Waiting, Replied, Sent, TimedOut, Fai
 struct CommandRecord {
     std::uint64_t id = 0;
     std::int64_t wallMs = 0;
-    std::string name;
+    std::string name{};
     CommandState state = CommandState::Queued;
     /// The answer as text or hex, like the command.
-    std::string reply;
+    std::string reply{};
     /// Why the command failed or what it waits for.
-    Message detail;
+    Message detail{};
     std::chrono::milliseconds took{0};
 };
 

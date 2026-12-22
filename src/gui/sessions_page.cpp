@@ -48,13 +48,9 @@ SessionsPage::SessionsPage(QString database, QWidget* parent)
       m_export(new QPushButton), m_cancel(new QPushButton), m_progress(new QProgressBar),
       m_message(new ElidedLabel) {
     m_table->setModel(m_model);
-    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    setUpTable(*m_table);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
-    m_table->setShowGrid(false);
-    m_table->verticalHeader()->hide();
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setStretchLastSection(true);
-    m_table->horizontalHeader()->setHighlightSections(false);
 
     for (const double speed : {0.5, 1.0, 2.0, 5.0, 10.0, 0.0}) {
         m_speed->addItem(QString(), speed);
@@ -127,9 +123,11 @@ void SessionsPage::changeEvent(QEvent* event) {
 }
 
 void SessionsPage::updateButtons() {
-    const bool any = chosen() != nullptr;
-    m_play->setEnabled(any);
-    m_export->setEnabled(any && !exporting());
+    const SessionInfo* const session = chosen();
+    // Playing the session that is being recorded would end it.
+    const bool finished = session != nullptr && !m_model->isActive(*session);
+    m_play->setEnabled(finished);
+    m_export->setEnabled(finished && !exporting());
     m_export->setVisible(!exporting());
     m_progress->setVisible(exporting());
     m_cancel->setVisible(exporting());
@@ -155,7 +153,10 @@ void SessionsPage::reload(qint64 active) {
             }
             return list;
         },
-        [this, active](const List& list) {
+        [this, active, number = ++m_reloads](const List& list) {
+            if (number != m_reloads) {
+                return; // a later reading is on its way
+            }
             const SessionInfo* const before = chosen();
             const qint64 id = before != nullptr ? before->id : 0;
             m_model->setSessions(list.sessions, active);

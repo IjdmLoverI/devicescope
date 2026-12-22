@@ -3,11 +3,19 @@
 #include "gui/text.h"
 #include "gui/theme.h"
 
+#include <QAction>
+#include <QClipboard>
 #include <QDateTime>
 #include <QFontDatabase>
+#include <QGuiApplication>
+#include <QHeaderView>
 #include <QLocale>
 #include <QPainter>
 #include <QPixmap>
+#include <QTableView>
+
+#include <algorithm>
+#include <map>
 
 namespace ds {
 
@@ -40,19 +48,63 @@ QPixmap colorMark(const QColor& color) {
     return pixmap;
 }
 
+QString copiedRows(const QTableView& table) {
+    QModelIndexList rows = table.selectionModel()->selectedRows();
+    std::ranges::sort(rows, {}, &QModelIndex::row); // they come in the order of the choice
+    const QAbstractItemModel* const model = table.model();
+    QStringList lines;
+    for (const QModelIndex& row : rows) {
+        QStringList cells;
+        for (int column = 0; column < model->columnCount(); ++column) {
+            if (!table.isColumnHidden(column)) {
+                cells += model->index(row.row(), column).data().toString();
+            }
+        }
+        lines += cells.join(QLatin1Char('\t'));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
+
 } // namespace
+
+void setUpTable(QTableView& table) {
+    table.setShowGrid(false);
+    table.setWordWrap(false);
+    table.setSelectionBehavior(QAbstractItemView::SelectRows);
+    table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table.setTabKeyNavigation(false);
+    table.verticalHeader()->hide();
+    table.horizontalHeader()->setHighlightSections(false);
+    table.horizontalHeader()->setStretchLastSection(true);
+    auto* const copy = new QAction(&table);
+    copy->setObjectName(QStringLiteral("copyRows")); // the window sets its text
+    copy->setShortcut(QKeySequence::Copy);
+    copy->setShortcutContext(Qt::WidgetShortcut);
+    QObject::connect(copy, &QAction::triggered, &table, [&table] {
+        if (const QString text = copiedRows(table); !text.isEmpty()) {
+            QGuiApplication::clipboard()->setText(text);
+        }
+    });
+    table.addAction(copy);
+    table.setContextMenuPolicy(Qt::ActionsContextMenu);
+}
 
 // --- Values ---
 
 void ValuesModel::setStore(std::shared_ptr<const LiveStore> store) {
     beginResetModel();
+    // The same device again: the graph keeps the fields that the user has chosen.
+    const bool same =
+        m_store && store && m_store->format().sourceText == store->format().sourceText;
     m_store = std::move(store);
-    m_shown.clear();
+    if (!same) {
+        m_shown.clear();
+    }
     m_states.clear();
     if (m_store) {
         const auto& fields = m_store->format().fields;
         m_states.resize(fields.size());
-        for (std::size_t i = 0; i < fields.size() && m_shown.size() < kShownAtStart; ++i) {
+        for (std::size_t i = 0; !same && i < fields.size() && m_shown.size() < kShownAtStart; ++i) {
             if (fields[i].role == FieldRole::Value) {
                 m_shown.insert(i);
             }
@@ -95,8 +147,7 @@ QString ValuesModel::cellText(std::size_t row, int column) const {
                 : state.limit == LimitState::Below ? QStringLiteral("▼ ")
                                                    : QString()) +
                fieldValue(field, state.value) +
-               (field.unit.empty() ? QString()
-                                   : QLatin1Char(' ') + QString::fromStdString(field.unit));
+               (field.unit.empty() ? QString() : QLatin1Char(' ') + unitText(field));
     case Lowest:
         return state.known ? fieldValue(field, state.lowest) : QString();
     case Highest:
@@ -147,7 +198,7 @@ QVariant ValuesModel::data(const QModelIndex& index, int role) const {
                 .arg(field.min ? fieldValue(field, *field.min) : QStringLiteral("−∞"),
                      field.max ? fieldValue(field, *field.max) : QStringLiteral("∞"));
         }
-        return fieldLabel(field);
+        return toolTipText(fieldLabel(field));
     default:
         return {};
     }
@@ -228,19 +279,36 @@ int LogModel::columnCount(const QModelIndex& parent) const {
     return parent.isValid() ? 0 : ColumnCount;
 }
 
-QString LogModel::bytesText(const LogEntry& entry) const {
-    QString text;
+QString LogModel::bytesText(ByteView bytes) const {
     switch (m_view) {
     case View::Hex:
-        text = QString::fromStdString(toHex(entry.bytes));
-        break;
+        return QString::fromStdString(toHex(bytes));
     case View::Binary:
-        text = QString::fromStdString(toBinary(entry.bytes));
-        break;
+        return QString::fromStdString(toBinary(bytes));
     case View::Text:
-        text = QString::fromStdString(toPrintable(entry.bytes));
-        break;
+        return QString::fromStdString(toPrintable(bytes));
     }
+    return {};
+}
+
+/// The entry in lines of equal length, because a row of the table may show only its beginning.
+QString LogModel::wholeEntry(const LogEntry& entry) const {
+    const std::size_t perLine = m_view == View::Hex ? 16 : m_view == View::Binary ? 8 : 64;
+    const ByteView bytes = entry.bytes;
+    QStringList lines;
+    for (std::size_t at = 0; at < bytes.size(); at += perLine) {
+        lines += bytesText(bytes.subspan(at, std::min(perLine, bytes.size() - at)));
+    }
+    if (entry.fullSize > bytes.size()) {
+        lines +=
+            tr("… and %n more byte(s)", nullptr, static_cast<int>(entry.fullSize - bytes.size()));
+    }
+    return QStringLiteral("<pre>") + lines.join(QLatin1Char('\n')).toHtmlEscaped() +
+           QStringLiteral("</pre>");
+}
+
+QString LogModel::rowText(const LogEntry& entry) const {
+    const QString text = bytesText(entry.bytes);
     return entry.fullSize > entry.bytes.size() ? text + QStringLiteral(" …") : text;
 }
 
@@ -279,10 +347,13 @@ QVariant LogModel::data(const QModelIndex& index, int role) const {
         case Size:
             return QString::number(row.entry.fullSize);
         case Data:
-            return bytesText(row.entry);
+            return rowText(row.entry);
         default:
             return {};
         }
+    }
+    if (role == Qt::ToolTipRole && index.column() == Data) {
+        return wholeEntry(row.entry);
     }
     if (role == Qt::FontRole && index.column() == Data) {
         static const QFont font = QFontDatabase::systemFont(QFontDatabase::FixedFont);
@@ -361,6 +432,9 @@ QVariant EventsModel::data(const QModelIndex& index, int role) const {
         return index.column() == Time ? clockText(event.wallMs)
                                       : translated(event.message, &m_store->format());
     }
+    if (role == Qt::ToolTipRole && index.column() == Text) {
+        return toolTipText(translated(event.message, &m_store->format()));
+    }
     if (role == Qt::ForegroundRole) {
         if (event.kind == EventKind::Limit) {
             return Theme::current().badText;
@@ -380,6 +454,18 @@ void SessionsModel::setSessions(std::vector<SessionInfo> sessions, qint64 active
     beginResetModel();
     m_sessions = std::move(sessions);
     m_active = active;
+    m_namesUk.clear();
+    std::map<QByteArray, QString> known; // most recordings share a few descriptions
+    for (const SessionInfo& info : m_sessions) {
+        const auto [found, fresh] = known.try_emplace(info.formatJson, info.formatName);
+        if (fresh) {
+            const FormatResult format = parsePacketFormat(info.formatJson.toStdString());
+            if (const auto* const good = std::get_if<PacketFormat>(&format)) {
+                found->second = QString::fromStdString(good->nameUk);
+            }
+        }
+        m_namesUk.push_back(found->second);
+    }
     endResetModel();
 }
 
@@ -399,24 +485,27 @@ QVariant SessionsModel::data(const QModelIndex& index, int role) const {
     if (!index.isValid() || role != Qt::DisplayRole) {
         return {};
     }
-    const SessionInfo& info = m_sessions[static_cast<std::size_t>(index.row())];
+    const auto row = static_cast<std::size_t>(index.row());
+    const SessionInfo& info = m_sessions[row];
+    // The list is a picture of one moment, and these two numbers grow all the time.
+    const bool grows = !info.closed && isActive(info);
     switch (index.column()) {
     case Started:
         return QDateTime::fromMSecsSinceEpoch(info.startedMs)
             .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
     case Length:
-        return durationText(info.length);
+        return grows ? QStringLiteral("—") : durationText(info.length);
     case Size:
-        return sizeText(static_cast<double>(info.bytes));
+        return grows ? QStringLiteral("—") : sizeText(static_cast<double>(info.bytes));
     case Source:
-        return info.source;
+        return sourceText(info.source);
     case Format:
-        return info.formatName;
+        return ukrainian() ? m_namesUk[row] : info.formatName;
     case State:
         if (info.closed) {
             return tr("complete");
         }
-        return info.id == m_active ? tr("recording now") : tr("interrupted");
+        return isActive(info) ? tr("recording now") : tr("not finished");
     default:
         return {};
     }

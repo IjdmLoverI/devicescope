@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QLocale>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -34,11 +35,29 @@ QString fieldLabel(const Field& field) {
     return QString::fromStdString(ukrainian() ? field.labelUk : field.label);
 }
 
+QString unitText(const Field& field) {
+    return QString::fromStdString(ukrainian() ? field.unitUk : field.unit);
+}
+
+QString formatName(const PacketFormat& format) {
+    return QString::fromStdString(ukrainian() ? format.nameUk : format.name);
+}
+
+QString sourceText(const QString& stored) {
+    if (stored == QLatin1String("Simulator")) {
+        return say(QT_TRANSLATE_NOOP("Text", "Simulator"));
+    }
+    const QLatin1String baud(" baud");
+    return stored.endsWith(baud) ? stored.chopped(baud.size()) + QLatin1Char(' ') +
+                                       say(QT_TRANSLATE_NOOP("Text", "baud"))
+                                 : stored;
+}
+
 QString fieldValue(const Field& field, double value) {
     if (!std::isfinite(value)) {
         return QStringLiteral("—");
     }
-    if (field.type == FieldType::Bool && field.scale == 1.0 && field.offset == 0.0) {
+    if (isYesNo(field)) {
         return value != 0 ? say(QT_TRANSLATE_NOOP("Text", "yes"))
                           : say(QT_TRANSLATE_NOOP("Text", "no"));
     }
@@ -55,6 +74,14 @@ QString translated(const Message& message, const PacketFormat* format) {
             break;
         }
     }
+    // An event about a field names it; the name and the unit have translations of their own.
+    const Field* field = nullptr;
+    if (format != nullptr && ukrainian()) {
+        const auto found = std::ranges::find_if(format->fields, [&message](const Field& item) {
+            return std::ranges::find(message.args, item.label) != message.args.end();
+        });
+        field = found != format->fields.end() ? &*found : nullptr;
+    }
     // One pass over the template, so that "%1" inside an argument stays as it is.
     QString result;
     for (qsizetype i = 0; i < text.size(); ++i) {
@@ -65,16 +92,15 @@ QString translated(const Message& message, const PacketFormat* format) {
             continue;
         }
         const std::string& argument = message.args[static_cast<std::size_t>(index)];
-        QString shown = QString::fromStdString(argument);
-        if (format != nullptr && ukrainian()) {
-            for (const Field& field : format->fields) {
-                if (field.label == argument) {
-                    shown = fieldLabel(field);
-                    break;
-                }
-            }
+        const std::string unit = field != nullptr ? " " + field->unit : std::string();
+        if (field != nullptr && argument == field->label) {
+            result += fieldLabel(*field);
+        } else if (unit.size() > 1 && argument.ends_with(unit)) { // "41.20 hPa"
+            result += QString::fromStdString(argument.substr(0, argument.size() - unit.size())) +
+                      QLatin1Char(' ') + unitText(*field);
+        } else {
+            result += QString::fromStdString(argument);
         }
-        result += shown;
         ++i;
     }
     return result;
@@ -136,6 +162,15 @@ QString sizeText(double bytes) {
     return QStringLiteral("%1 %2")
         .arg(bytes, 0, 'f', unit == 0 || bytes >= 100 ? 0 : 1)
         .arg(say(kUnits.at(unit)));
+}
+
+QString toolTipText(const QString& text) {
+    if (text.isEmpty()) {
+        return {};
+    }
+    return QStringLiteral("<qt>") +
+           text.toHtmlEscaped().replace(QLatin1Char('\n'), QLatin1String("<br>")) +
+           QStringLiteral("</qt>");
 }
 
 } // namespace ds

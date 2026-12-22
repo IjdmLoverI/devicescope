@@ -52,6 +52,7 @@ private:
     QPushButton* m_cancel;
     QProgressBar* m_progress;
     ElidedLabel* m_message;
+    int m_reloads = 0;
     /// Shared with the background work; true means "stop".
     std::shared_ptr<std::atomic<bool>> m_stopExport;
 };

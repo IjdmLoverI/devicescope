@@ -67,7 +67,11 @@ private:
     QWidget* buildLogPage();
     void buildLayout();
     void setTexts();
+    void askDemo();
     void askConnection();
+    [[nodiscard]] bool recordingNow() const;
+    /// Asks the user when a recording is running. False: it has to go on.
+    [[nodiscard]] bool mayEndRecording();
     void sessionStarted(bool replay);
     void refreshFast();
     void refreshSlow();
@@ -91,6 +95,9 @@ private:
     bool m_replay = false;
     /// The recording whose end was already shown.
     bool m_recordingEndShown = true;
+    /// The running recording that is already in the list, or 0.
+    qint64 m_listedRecording = 0;
+    ThemeChoice m_theme = ThemeChoice::System;
 
     ValuesModel* m_values;
     LogModel* m_log;

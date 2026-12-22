@@ -1,6 +1,7 @@
 #include "gui/send_page.h"
 
 #include "gui/elided_label.h"
+#include "gui/tables.h"
 #include "gui/text.h"
 #include "gui/theme.h"
 
@@ -51,7 +52,8 @@ void CommandsModel::setRecords(std::vector<CommandRecord> records) {
     if (!same) {
         endResetModel();
     } else if (!m_records.empty()) {
-        emit dataChanged(index(0, Result), index(rowCount() - 1, Result));
+        // All columns: when the oldest record leaves a full list, every row moves.
+        emit dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1));
     }
 }
 
@@ -101,7 +103,7 @@ QVariant CommandsModel::data(const QModelIndex& index, int role) const {
         }
     }
     if (role == Qt::ToolTipRole && index.column() == Result) {
-        return resultText(record);
+        return toolTipText(resultText(record));
     }
     if (role == Qt::ForegroundRole && index.column() == Result) {
         const Theme& theme = Theme::current();
@@ -173,12 +175,8 @@ SendPage::SendPage(QSettings& settings, QWidget* parent)
     m_list->setFrameShape(QFrame::NoFrame);
 
     m_table->setModel(m_model);
-    m_table->setShowGrid(false);
-    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_table->verticalHeader()->hide();
+    setUpTable(*m_table);
     m_table->verticalHeader()->setDefaultSectionSize(m_table->fontMetrics().height() + 8);
-    m_table->horizontalHeader()->setStretchLastSection(true);
-    m_table->horizontalHeader()->setHighlightSections(false);
     m_table->setColumnWidth(CommandsModel::Time,
                             m_table->fontMetrics().horizontalAdvance("00:00:00.000") + 24);
     m_table->setColumnWidth(CommandsModel::Name, 170);

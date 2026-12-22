@@ -52,6 +52,7 @@ WebPageTab::WebPageTab(std::shared_ptr<const CurrentStore> current, QSettings& s
     m_address->setOpenExternalLinks(true);
     m_address->setTextInteractionFlags(Qt::TextBrowserInteraction);
     m_address->setWordWrap(true);
+    m_state->setTextFormat(Qt::PlainText);
     m_warning->setWordWrap(true);
     m_warning->setProperty("muted", true);
 
@@ -171,7 +172,9 @@ void WebPageTab::showState() {
     m_warning->setText(
         network ? tr("Everybody in your network who has the code can see the values. The "
                      "connection is not encrypted, so do this only in a network you trust. The "
-                     "page cannot send commands.")
+                     "page cannot send commands. If a phone does not open the page, a firewall "
+                     "may block the program: Windows asks about it at the first start, and the "
+                     "answer can need an administrator.")
                 : tr("A light page with the current values and a graph. Other devices cannot open "
                      "it, and it cannot send commands."));
 }

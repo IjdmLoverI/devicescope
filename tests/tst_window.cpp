@@ -9,20 +9,24 @@
 #include <QAbstractButton>
 #include <QAbstractItemDelegate>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QStatusBar>
+#include <QStyleHints>
 #include <QTabBar>
 #include <QTableView>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QToolBar>
 #include <QtTest>
 
 #include <semaphore>
@@ -96,6 +100,58 @@ QPushButton* buttonWith(QWidget& window, const QString& text) {
     return nullptr;
 }
 
+bool hasColor(const QImage& image, const QRect& where, QRgb color) {
+    for (int y = where.top(); y <= where.bottom(); ++y) {
+        for (int x = where.left(); x <= where.right(); ++x) {
+            if (image.pixel(x, y) == color) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+/// A session with one field, made by hand. `values` are pairs of a time and a value.
+std::shared_ptr<LiveStore>
+oneField(const char* field, const std::vector<std::pair<Micros, double>>& values, Micros now) {
+    const FormatResult format =
+        parsePacketFormat(std::string(R"({ "name": "One", "byteOrder": "big", "start": "01",
+                                           "fields": [ { "name": "v", )") +
+                          field + " } ] }");
+    auto store = std::make_shared<LiveStore>(std::get<PacketFormat>(format), 0);
+    DecodedBatch batch;
+    for (const auto& [at, value] : values) {
+        batch.times.push_back(at);
+        batch.values.push_back(value);
+    }
+    store->setRecordedTime(now);
+    store->apply(batch, {});
+    return store;
+}
+
+/// Presses a button of the next question and returns its text. The question blocks the caller, so
+/// this has to be prepared before.
+void answerNextQuestion(const QString& button, int& asked) {
+    auto* const timer = new QTimer(qApp);
+    QObject::connect(timer, &QTimer::timeout, timer, [timer, button, &asked] {
+        auto* const box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (box == nullptr) {
+            return;
+        }
+        ++asked;
+        timer->stop();
+        timer->deleteLater();
+        for (QAbstractButton* const item : box->buttons()) {
+            if (item->text() == button) {
+                item->click();
+                return;
+            }
+        }
+        box->reject();
+    });
+    timer->start(10);
+}
+
 ConnectionChoice simulatorChoice(double rate) {
     ConnectionChoice choice;
     choice.format = builtInFormats().front().format;
@@ -113,11 +169,25 @@ private slots:
     void cleanup();
 
     void demoShowsDataEverywhere();
+    void firstScreenKeepsItsButtons();
     void stopKeepsThePicture();
     void recordsAndPlaysBack();
+    void asksBeforeEndingARecording_data();
+    void asksBeforeEndingARecording();
+    void listsTheRunningRecording();
     void exportsFromThePage();
     void pauseAndZoom();
     void choosesFields();
+    void keepsChosenFields();
+    void largeNumbersFitIntoTheScale();
+    void infiniteValueDoesNotHideTheGraph();
+    void packetsAloneAreVisible();
+    void onlyYesAndNoGetTheirOwnScale();
+    void entriesOfTheLogAreWhole();
+    void textsOfDevicesAreNotHtml();
+    void tabLeavesTheTables();
+    void copiesWholeRows();
+    void fullCommandListMovesWhole();
     void logStandsStillWhileScrolled();
     void stuckPortDoesNotFreezeTheWindow();
     void sendsSavedCommand();
@@ -127,9 +197,12 @@ private slots:
     void dialogChecksInput();
     void dialogShowsMistakeInFormat();
     void dialogRemembersValues();
+    void dialogKeepsAMissingFormat();
     void nothingIsCut_data();
     void nothingIsCut();
     void darkAndLightDiffer();
+    void followsTheThemeOfTheSystem();
+    void textsHaveEnoughContrast();
     void drawsLongAndEmptyHistory();
 
 private:
@@ -178,25 +251,41 @@ void TestWindow::demoShowsDataEverywhere() {
     // The graph draws something in the colour of the first field.
     auto* const graph = m_window->findChild<GraphWidget*>();
     const QRgb color = Theme::current().line(1).rgb();
-    const auto hasColor = [&] {
+    const auto drawn = [&] {
         const QImage image = graph->grab().toImage();
-        for (int y = 0; y < image.height(); ++y) {
-            for (int x = 80; x < image.width(); ++x) {
-                if (image.pixel(x, y) == color) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return hasColor(image, image.rect().adjusted(80, 0, 0, 0), color);
     };
-    QTRY_VERIFY(hasColor());
+    QTRY_VERIFY(drawn());
+}
+
+/// A click takes a tenth of a second. A button that is hidden and shown by a timer loses it.
+void TestWindow::firstScreenKeepsItsButtons() {
+    auto* const bar = m_window->findChild<QToolBar*>();
+    QPushButton* const demo = buttonWith(*bar, QStringLiteral("Start demo"));
+    QVERIFY(demo != nullptr);
+    QTest::mousePress(demo, Qt::LeftButton);
+    QTest::qWait(400);
+    QTest::mouseRelease(demo, Qt::LeftButton);
+    QVERIFY(m_window->engine().running());
 }
 
 void TestWindow::stopKeepsThePicture() {
     m_window->start(simulatorChoice(100));
+    auto* const graph = m_window->findChild<GraphWidget*>();
+    graph->setSpan(1s);
     QTRY_VERIFY(m_window->engine().store()->status().counters.good > 20);
     buttonWith(*m_window, QStringLiteral("Stop"))->click();
     QVERIFY(!m_window->engine().running());
+    QTest::qWait(300); // the worker reports the stop once more
+    const Micros stoppedAt = m_window->engine().store()->now();
+    const QImage before = graph->grab().toImage();
+    QTest::qWait(1500); // longer than the visible time
+    QTest::mouseMove(graph, graph->rect().center());
+    QEvent leave(QEvent::Leave);
+    QCoreApplication::sendEvent(graph, &leave);
+    QCOMPARE(graph->grab().toImage(), before);
+    QVERIFY(m_window->engine().store()->now() == stoppedAt);
+    QCOMPARE(m_window->engine().store()->status().packetsPerSecond, 0.0);
     QVERIFY(child<QTableView>("logView")->model()->rowCount() > 0);
     QVERIFY(!buttonWith(*m_window, QStringLiteral("Record"))->isEnabled());
     m_window->start(simulatorChoice(100)); // and again
@@ -221,6 +310,89 @@ void TestWindow::recordsAndPlaysBack() {
     QVERIFY(!buttonWith(*m_window, QStringLiteral("Record"))->isEnabled()); // no copy of a copy
 }
 
+void TestWindow::asksBeforeEndingARecording_data() {
+    QTest::addColumn<QString>("action");
+    QTest::newRow("demo") << QStringLiteral("demo");
+    QTest::newRow("connect") << QStringLiteral("connect");
+    QTest::newRow("play") << QStringLiteral("play");
+    QTest::newRow("close") << QStringLiteral("close");
+}
+
+void TestWindow::asksBeforeEndingARecording() {
+    QFETCH(QString, action);
+    // A finished recording to play, and then a running one.
+    m_window->start(simulatorChoice(200));
+    m_window->setRecording(true);
+    QTRY_VERIFY(m_window->engine().recording()->bytes > 100);
+    m_window->setRecording(false);
+    auto* const page = m_window->findChild<SessionsPage*>();
+    auto* const table = page->findChild<QTableView*>();
+    QTRY_COMPARE(table->model()->index(0, SessionsModel::State).data().toString(),
+                 QStringLiteral("complete"));
+    m_window->setRecording(true);
+    QTRY_COMPARE(table->model()->rowCount(), 2);
+    m_window->showPage(QStringLiteral("sessions"));
+
+    const auto act = [&] {
+        if (action == QLatin1String("close")) {
+            m_window->close();
+        } else if (action == QLatin1String("play")) {
+            table->selectRow(1);
+            emit table->doubleClicked(table->model()->index(1, 0));
+        } else {
+            const QString text = action == QLatin1String("demo") ? QStringLiteral("Start demo")
+                                                                 : QStringLiteral("Connect…");
+            for (QAction* const item : m_window->menuBar()->actions().front()->menu()->actions()) {
+                if (item->text() == text) {
+                    item->trigger();
+                }
+            }
+        }
+    };
+    int asked = 0;
+    const auto store = m_window->engine().store();
+    answerNextQuestion(QStringLiteral("Keep recording"), asked);
+    act();
+    QCOMPARE(asked, 1);
+    QVERIFY(m_window->isVisible());
+    QCOMPARE(m_window->engine().store(), store); // the same session goes on
+    QVERIFY(m_window->engine().recording()->state == RecorderStatus::State::Recording);
+    if (action == QLatin1String("connect")) {
+        return; // the next window would be the dialog itself
+    }
+    answerNextQuestion(QStringLiteral("End the recording"), asked);
+    act();
+    QCOMPARE(asked, 2);
+    QVERIFY(!m_window->isVisible() || m_window->engine().store() != store);
+}
+
+void TestWindow::listsTheRunningRecording() {
+    m_window->showPage(QStringLiteral("sessions"));
+    auto* const page = m_window->findChild<SessionsPage*>();
+    const auto* const model = page->findChild<QTableView*>()->model();
+    m_window->start(simulatorChoice(100));
+    m_window->setRecording(true);
+    QTRY_COMPARE(model->rowCount(), 1);
+    QCOMPARE(model->index(0, SessionsModel::State).data().toString(),
+             QStringLiteral("recording now"));
+    for (const QLabel* const label : page->findChildren<QLabel*>()) {
+        QVERIFY(!label->accessibleName().startsWith(QLatin1String("No recordings yet")));
+    }
+    // Playing it would end it.
+    QVERIFY(!buttonWith(*page, QStringLiteral("Play"))->isEnabled());
+    QVERIFY(!buttonWith(*page, QStringLiteral("Export…"))->isEnabled());
+    m_window->setRecording(false);
+    QTRY_COMPARE(model->index(0, SessionsModel::State).data().toString(),
+                 QStringLiteral("complete"));
+    QTRY_VERIFY(buttonWith(*page, QStringLiteral("Play"))->isEnabled());
+
+    // An open session of nobody here: another window records it, or the program was killed.
+    SessionsModel other;
+    other.setSessions({SessionInfo{.id = 7}}, 0);
+    QCOMPARE(other.index(0, SessionsModel::State).data().toString(),
+             QStringLiteral("not finished"));
+}
+
 void TestWindow::exportsFromThePage() {
     m_window->start(simulatorChoice(500));
     m_window->setRecording(true);
@@ -237,7 +409,7 @@ void TestWindow::exportsFromThePage() {
     const auto failed = [page] {
         const auto labels = page->findChildren<QLabel*>();
         return std::ranges::any_of(labels, [](const QLabel* label) {
-            return label->toolTip().startsWith(QLatin1String("The export failed: "));
+            return label->accessibleName().startsWith(QLatin1String("The export failed: "));
         });
     };
     QTRY_VERIFY(failed());
@@ -290,12 +462,240 @@ void TestWindow::choosesFields() {
     const auto said = [this] {
         const auto labels = m_window->findChildren<QLabel*>();
         return std::ranges::any_of(labels, [](const QLabel* label) {
-            return label->toolTip().contains(QLatin1String("make the window higher"));
+            return label->accessibleName().contains(QLatin1String("make the window taller"));
         });
     };
     QTRY_VERIFY(said());
     m_window->resize(1200, 1100);
     QTRY_VERIFY(!said());
+}
+
+void TestWindow::keepsChosenFields() {
+    m_window->start(simulatorChoice(20));
+    auto* const graph = m_window->findChild<GraphWidget*>();
+    auto* const model = child<QTableView>("valuesView")->model();
+    for (const int row : {1, 3, 4}) {
+        QVERIFY(model->setData(model->index(row, 0), Qt::Unchecked, Qt::CheckStateRole));
+    }
+    QVERIFY(model->setData(model->index(5, 0), Qt::Checked, Qt::CheckStateRole));
+    const std::set<std::size_t> chosen{2, 5};
+    QCOMPARE(graph->fields(), chosen);
+    m_window->stop();
+    m_window->start(simulatorChoice(50)); // the same device
+    QCOMPARE(graph->fields(), chosen);
+    ConnectionChoice other = simulatorChoice(20);
+    other.format = builtInFormats().back().format;
+    m_window->start(other);
+    QCOMPARE(graph->fields(), (std::set<std::size_t>{1, 2, 3, 4}));
+}
+
+/// Ten digits need more than the usual margin; without it the first ones are cut off, and the
+/// scale shows a wrong number.
+void TestWindow::largeNumbersFitIntoTheScale() {
+    std::vector<std::pair<Micros, double>> values;
+    for (int i = 0; i < 100; ++i) {
+        values.emplace_back(100ms * i, 1'234'567'890.0 + i);
+    }
+    GraphWidget graph;
+    graph.resize(600, 400);
+    graph.setStore(oneField(R"("type": "u32")", values, 10s));
+    graph.setFieldShown(0, true);
+    const QImage image = graph.grab().toImage();
+    const QRgb empty = Theme::current().panel.rgb();
+    for (int y = 0; y < image.height(); ++y) {
+        QCOMPARE(image.pixel(0, y), empty);
+        QCOMPARE(image.pixel(1, y), empty);
+    }
+}
+
+void TestWindow::infiniteValueDoesNotHideTheGraph() {
+    std::vector<std::pair<Micros, double>> values;
+    for (int i = 0; i < 100; ++i) {
+        const bool broken = i == 50;
+        values.emplace_back(100ms * i,
+                            broken ? std::numeric_limits<double>::infinity() : 20 + 0.01 * i);
+    }
+    GraphWidget graph;
+    graph.resize(600, 400);
+    graph.setSpan(10s);
+    graph.setStore(oneField(R"("type": "f32")", values, 10s));
+    graph.setFieldShown(0, true);
+    const QImage image = graph.grab().toImage();
+    QVERIFY(hasColor(image, QRect(80, 30, 500, 330), Theme::current().line(0).rgb()));
+}
+
+/// Ten packets a second and then one in five seconds.
+void TestWindow::packetsAloneAreVisible() {
+    std::vector<std::pair<Micros, double>> values;
+    for (int i = 0; i < 100; ++i) {
+        values.emplace_back(100ms * i, 20 + 0.01 * i);
+    }
+    for (int i = 1; i <= 4; ++i) {
+        values.emplace_back(10s + 5s * i, 20.5);
+    }
+    GraphWidget graph;
+    graph.resize(600, 400);
+    graph.setSpan(32s);
+    graph.setStore(oneField(R"("type": "f32")", values, 31s));
+    graph.setFieldShown(0, true);
+    const QImage image = graph.grab().toImage();
+    QVERIFY(hasColor(image, QRect(400, 30, 190, 330), Theme::current().line(0).rgb()));
+}
+
+void TestWindow::onlyYesAndNoGetTheirOwnScale() {
+    const auto drawn = [](const char* field, double value) {
+        GraphWidget graph;
+        graph.resize(600, 300);
+        graph.setSpan(10s);
+        std::vector<std::pair<Micros, double>> values;
+        for (int i = 0; i < 100; ++i) {
+            values.emplace_back(100ms * i, value);
+        }
+        graph.setStore(oneField(field, values, 10s));
+        graph.setFieldShown(0, true);
+        return graph.grab().toImage();
+    };
+    // The states 1 and 2 of a valve: a number, and it must not lie outside of the scale.
+    const QImage valve = drawn(R"("type": "bool", "offset": 1)", 2);
+    QVERIFY(hasColor(valve, QRect(80, 30, 500, 230), Theme::current().line(0).rgb()));
+    const auto store = oneField(R"("type": "bool", "offset": 1)", {}, 0s);
+    QCOMPARE(fieldValue(store->format().fields[0], 2), QStringLiteral("2"));
+
+    // A value that stands at 0.65 has a scale that ends exactly where the one of "yes" ends.
+    const QImage number = drawn(R"("type": "f64", "decimals": 2)", 0.65);
+    const QRgb empty = Theme::current().panel.rgb();
+    int lines = 0;
+    for (int y = 30; y < 270; ++y) {
+        lines += number.pixel(300, y) != empty && number.pixel(300, y - 1) == empty ? 1 : 0;
+    }
+    // Several marks and the value itself, and not one mark at 1.
+    QVERIFY2(lines >= 4, qPrintable(QString::number(lines)));
+}
+
+void TestWindow::entriesOfTheLogAreWhole() {
+    m_window->start(simulatorChoice(50));
+    auto* const log = child<QTableView>("logView");
+    QTRY_VERIFY(log->model()->rowCount() > 3);
+    LogModel model;
+    model.setStore(m_window->engine().store());
+    model.refresh();
+    const auto wholeText = [&model] {
+        QString text = model.index(0, LogModel::Data).data(Qt::ToolTipRole).toString();
+        return text.remove(QStringLiteral("<pre>")).remove(QStringLiteral("</pre>")).simplified();
+    };
+    QCOMPARE(wholeText(), model.index(0, LogModel::Data).data().toString());
+    model.setView(LogModel::View::Binary);
+    QCOMPARE(wholeText(), model.index(0, LogModel::Data).data().toString());
+    // Lines of eight bytes, 71 characters: the end of the packet is on the screen too.
+    const QString tip = model.index(0, LogModel::Data).data(Qt::ToolTipRole).toString();
+    for (const QString& line : tip.split(QLatin1Char('\n'))) {
+        QVERIFY2(line.size() <= 71 + 6, qPrintable(line));
+    }
+}
+
+/// A description from the internet or a device may send tags. Qt would obey them and load
+/// pictures from other computers.
+void TestWindow::textsOfDevicesAreNotHtml() {
+    const QString file = m_dir->filePath(QStringLiteral("tags.json"));
+    QFile out(file);
+    QVERIFY(out.open(QIODevice::WriteOnly));
+    out.write(R"({ "name": "Pump <b>1</b>", "description": "R&D <i>x</i>", "byteOrder": "big",
+                   "start": "01", "fields": [ { "name": "a", "type": "u8", "unit": "&",
+                   "label": "<img src=\"file://host/share/a.png\">" } ] })");
+    out.close();
+    QSettings settings(m_dir->filePath(QStringLiteral("dialog.ini")), QSettings::IniFormat);
+    ConnectionDialog dialog(settings);
+    QVERIFY(dialog.openFormat(file));
+    int found = 0;
+    for (const QLabel* const label : dialog.findChildren<QLabel*>()) {
+        if (label->text().contains(QLatin1String("<img"))) {
+            QCOMPARE(label->textFormat(), Qt::PlainText);
+            QVERIFY(label->toolTip().contains(QLatin1String("R&amp;D &lt;i&gt;")));
+            ++found;
+        }
+    }
+    QCOMPARE(found, 1);
+    ConnectionChoice choice = simulatorChoice(50);
+    choice.format = std::get<PacketFormat>(loadPacketFormat(QFileInfo(file).filesystemFilePath()));
+    m_window->start(choice);
+    QTRY_VERIFY(m_window->engine().store()->status().counters.good > 1);
+    for (const QWidget* const widget : m_window->findChildren<QWidget*>()) {
+        const auto* const label = qobject_cast<const QLabel*>(widget);
+        QVERIFY2(!widget->toolTip().contains(QLatin1String("<b>1")), qPrintable(widget->toolTip()));
+        if (label != nullptr && label->text().contains(QLatin1String("<b>1"))) {
+            QCOMPARE(label->textFormat(), Qt::PlainText);
+        }
+    }
+    const QVariant tip =
+        child<QTableView>("valuesView")->model()->index(0, 0).data(Qt::ToolTipRole);
+    QVERIFY(tip.toString().contains(QLatin1String("&lt;img")));
+
+    CommandsModel commands;
+    commands.setRecords({CommandRecord{.state = CommandState::Replied, .reply = "<b>1</b> & 2"}});
+    const QString answer =
+        commands.index(0, CommandsModel::Result).data(Qt::ToolTipRole).toString();
+    QVERIFY2(answer.contains(QLatin1String("&lt;b&gt;1&lt;/b&gt; &amp; 2")), qPrintable(answer));
+}
+
+void TestWindow::tabLeavesTheTables() {
+    m_window->start(simulatorChoice(100));
+    QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+    QTRY_VERIFY(child<QTableView>("logView")->model()->rowCount() > 5);
+    for (QTableView* const table : m_window->findChildren<QTableView*>()) {
+        QVERIFY2(!table->tabKeyNavigation(), qPrintable(table->objectName()));
+    }
+    auto* const values = child<QTableView>("valuesView");
+    values->setFocus();
+    QCOMPARE(QApplication::focusWidget(), values);
+    QTest::keyClick(values, Qt::Key_Tab);
+    QVERIFY(QApplication::focusWidget() != values);
+}
+
+void TestWindow::copiesWholeRows() {
+    m_window->start(simulatorChoice(100));
+    QVERIFY(QTest::qWaitForWindowActive(m_window.get()));
+    auto* const log = child<QTableView>("logView");
+    QTRY_VERIFY(log->model()->rowCount() > 5);
+    m_window->stop();
+    log->setFocus();
+    log->clearSelection();
+    for (const int row : {2, 0, 1}) { // the order of the rows counts, not the one of the clicks
+        log->selectionModel()->select(log->model()->index(row, 0),
+                                      QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    }
+    QTest::keyClick(log, Qt::Key_C, Qt::ControlModifier);
+    const QStringList lines = QGuiApplication::clipboard()->text().split(QLatin1Char('\n'));
+    QCOMPARE(lines.size(), 3);
+    for (int row = 0; row < 3; ++row) {
+        const QStringList cells = lines[row].split(QLatin1Char('\t'));
+        QCOMPARE(cells.size(), static_cast<qsizetype>(LogModel::ColumnCount));
+        QCOMPARE(cells.first(), log->model()->index(row, LogModel::Number).data().toString());
+        QCOMPARE(cells.last(), log->model()->index(row, LogModel::Data).data().toString());
+    }
+    // The same is in the menu of the right button.
+    QCOMPARE(log->contextMenuPolicy(), Qt::ActionsContextMenu);
+    QCOMPARE(log->actions().front()->text(), QStringLiteral("Copy the rows"));
+}
+
+/// The list keeps 200 commands. After that every new one moves all rows by one.
+void TestWindow::fullCommandListMovesWhole() {
+    std::vector<CommandRecord> records;
+    for (std::uint64_t id = 1; id <= LiveStore::kCommands; ++id) {
+        records.push_back({.id = id, .name = std::to_string(id)});
+    }
+    CommandsModel model;
+    model.setRecords(records);
+    records.erase(records.begin());
+    records.push_back({.id = LiveStore::kCommands + 1, .name = "new"});
+    const QSignalSpy changed(&model, &QAbstractItemModel::dataChanged);
+    const QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+    model.setRecords(records);
+    QCOMPARE(model.index(0, CommandsModel::Name).data().toString(), QStringLiteral("new"));
+    if (reset.isEmpty()) {
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(changed.front().at(0).toModelIndex().column(), 0);
+        QCOMPARE(changed.front().at(1).toModelIndex().column(), CommandsModel::ColumnCount - 1);
+    }
 }
 
 void TestWindow::logStandsStillWhileScrolled() {
@@ -435,6 +835,16 @@ void TestWindow::everythingIsTranslated() {
     }
     m_window->startDemo();
     QTRY_VERIFY(m_window->engine().store()->status().counters.good > 3);
+    m_window->setRecording(true);
+    QTRY_VERIFY(m_window->engine().recording()->bytes > 100);
+    m_window->setRecording(false);
+    const auto* const sessions =
+        m_window->findChild<SessionsPage*>()->findChild<QTableView*>()->model();
+    QTRY_COMPARE(sessions->index(0, SessionsModel::State).data().toString(),
+                 QStringLiteral("complete"));
+    QTRY_VERIFY(buttonWith(*m_window, QStringLiteral("Record")) != nullptr);
+    QCOMPARE(sessions->index(0, SessionsModel::Source).data().toString(),
+             QStringLiteral("Simulator"));
     const auto texts = [this] {
         QStringList result;
         for (const QPushButton* const button : m_window->findChildren<QPushButton*>()) {
@@ -449,6 +859,13 @@ void TestWindow::everythingIsTranslated() {
         const auto* const tabs = m_window->findChild<QTabBar*>();
         for (int i = 0; i < tabs->count(); ++i) {
             result += tabs->tabText(i);
+        }
+        result += m_window->findChild<GraphWidget*>()->accessibleName();
+        for (const QLabel* const label : m_window->findChildren<QLabel*>()) {
+            if (label->accessibleName() == QLatin1String("Weather station") ||
+                label->accessibleName() == QStringLiteral("Метеостанція")) {
+                result += label->accessibleName(); // the line next to the state
+            }
         }
         for (const char* const name : {"valuesView", "logView", "events"}) {
             const auto* const model = child<QTableView>(name)->model();
@@ -468,6 +885,20 @@ void TestWindow::everythingIsTranslated() {
     }
     QCOMPARE(child<QTableView>("valuesView")->model()->index(1, 0).data().toString(),
              QStringLiteral("Температура"));
+    QCOMPARE(sessions->index(0, SessionsModel::Source).data().toString(),
+             QStringLiteral("Симулятор"));
+    QCOMPARE(sessions->index(0, SessionsModel::Format).data().toString(),
+             QStringLiteral("Метеостанція"));
+    QCOMPARE(sourceText(QStringLiteral("COM5, 9600 baud")), QStringLiteral("COM5, 9600 бод"));
+    QVERIFY(child<QTableView>("valuesView")
+                ->model()
+                ->index(3, ValuesModel::Value)
+                .data()
+                .toString()
+                .endsWith(QStringLiteral(" гПа")));
+    QCOMPARE(translated(Message("%1 is above the limit: %2", {"Pressure", "1041.0 hPa"}),
+                        &builtInFormats().front().format),
+             QStringLiteral("Тиск: вище межі, 1041.0 гПа"));
     setLanguage("en");
     QCOMPARE(texts(), english);
 }
@@ -531,13 +962,66 @@ void TestWindow::dialogRemembersValues() {
                 box->setValue(0);
             }
         }
+        auto* const raise = dialog.findChild<QCheckBox*>();
+        QCOMPARE(raise->text(), QStringLiteral("Raise DTR and RTS"));
+        QVERIFY(raise->isChecked()); // many boards send nothing without it
+        raise->setChecked(false);
         dialog.accept();
         QVERIFY(dialog.choice().policy.silenceLimit == 0s);
     }
     ConnectionDialog again(settings);
+    QVERIFY(!again.findChild<QCheckBox*>()->isChecked());
     again.accept();
     QVERIFY(std::holds_alternative<UdpSettings>(again.choice().source));
     QVERIFY(again.choice().policy.silenceLimit == 0s);
+}
+
+/// The stick with the description is not plugged in today. The program must not go on with another
+/// format as if nothing had happened, and it must not forget the file.
+void TestWindow::dialogKeepsAMissingFormat() {
+    QSettings settings(m_dir->filePath(QStringLiteral("dialog.ini")), QSettings::IniFormat);
+    const QString file = m_dir->filePath(QStringLiteral("my-device.json"));
+    const QString hidden = m_dir->filePath(QStringLiteral("hidden.json"));
+    QFile out(file);
+    QVERIFY(out.open(QIODevice::WriteOnly));
+    out.write(R"({ "name": "Mine", "byteOrder": "big", "start": "01",
+                   "fields": [ { "name": "a", "type": "u8" } ] })");
+    out.close();
+    {
+        ConnectionDialog dialog(settings);
+        QVERIFY(dialog.openFormat(file));
+        dialog.accept();
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+    }
+    QVERIFY(QFile::rename(file, hidden));
+    {
+        ConnectionDialog dialog(settings);
+        const auto labels = dialog.findChildren<QLabel*>();
+        QVERIFY(std::ranges::any_of(labels, [](const QLabel* label) {
+            return label->property("error").toBool() &&
+                   label->text().contains(QLatin1String("my-device.json"));
+        }));
+        dialog.accept();
+        QCOMPARE(dialog.result(), 0);         // still open
+        QVERIFY(QFile::rename(hidden, file)); // now the stick is in
+        dialog.accept();
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        QCOMPARE(dialog.choice().format.name, std::string("Mine"));
+        QVERIFY(QFile::rename(file, hidden));
+    }
+    {
+        // Another format may be chosen, and the file is still remembered.
+        ConnectionDialog dialog(settings);
+        for (QComboBox* const box : dialog.findChildren<QComboBox*>()) {
+            if (const int index = box->findText(QStringLiteral("Weather station")); index >= 0) {
+                box->setCurrentIndex(index);
+            }
+        }
+        dialog.accept();
+        QCOMPARE(dialog.result(), static_cast<int>(QDialog::Accepted));
+        QCOMPARE(dialog.choice().format.name, std::string("Weather station"));
+        QCOMPARE(settings.value(QStringLiteral("connection/formatFile")).toString(), file);
+    }
 }
 
 void TestWindow::nothingIsCut_data() {
@@ -592,8 +1076,9 @@ void TestWindow::nothingIsCut() {
 
     QSettings settings(m_dir->filePath(QStringLiteral("dialog.ini")), QSettings::IniFormat);
     ConnectionDialog dialog(settings);
-    for (int kind = 0; kind < 3; ++kind) {
-        dialog.findChildren<QComboBox*>().front()->setCurrentIndex(kind);
+    auto* const kinds = dialog.findChildren<QComboBox*>().front();
+    for (int kind = 0; kind < kinds->count(); ++kind) {
+        kinds->setCurrentIndex(kind);
         dialog.show();
         dialog.adjustSize();
         QTest::qWait(1);
@@ -610,6 +1095,57 @@ void TestWindow::darkAndLightDiffer() {
     const QImage dark = m_window->grab().toImage();
     QVERIFY(light.pixelColor(light.width() / 2, light.height() / 3).lightness() > 200);
     QVERIFY(dark.pixelColor(dark.width() / 2, dark.height() / 3).lightness() < 60);
+}
+
+void TestWindow::followsTheThemeOfTheSystem() {
+    // The offscreen platform has no theme of its own, so the test speaks for the system.
+    QStyleHints* const system = QGuiApplication::styleHints();
+    m_window->setTheme(ThemeChoice::System);
+    const bool before = Theme::current().dark;
+    emit system->colorSchemeChanged(before ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark);
+    QCOMPARE(Theme::current().dark, !before);
+    emit system->colorSchemeChanged(before ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    QCOMPARE(Theme::current().dark, before);
+    m_window->setTheme(ThemeChoice::Light); // a choice of the user is stronger
+    emit system->colorSchemeChanged(Qt::ColorScheme::Dark);
+    QVERIFY(!Theme::current().dark);
+}
+
+/// The usual limit for text of a normal size is 4.5 to 1.
+void TestWindow::textsHaveEnoughContrast() {
+    const auto brightness = [](const QColor& color) {
+        const auto part = [](double value) {
+            return value <= 0.04045 ? value / 12.92 : std::pow((value + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * part(color.redF()) + 0.7152 * part(color.greenF()) +
+               0.0722 * part(color.blueF());
+    };
+    const auto contrast = [&brightness](const QColor& one, const QColor& two) {
+        const auto [dark, light] = std::minmax({brightness(one), brightness(two)});
+        return (light + 0.05) / (dark + 0.05);
+    };
+    for (const ThemeChoice choice : {ThemeChoice::Light, ThemeChoice::Dark}) {
+        m_window->setTheme(choice);
+        const Theme& theme = Theme::current();
+        QVERIFY(contrast(Qt::white, theme.fill) >= 4.5);
+        QVERIFY(contrast(QApplication::palette().color(QPalette::HighlightedText),
+                         QApplication::palette().color(QPalette::Highlight)) >= 4.5);
+        for (const QColor& text : {theme.text, theme.muted, theme.goodText, theme.badText}) {
+            QVERIFY2(contrast(text, theme.panel) >= 4.5, qPrintable(text.name()));
+        }
+    }
+    // The button itself, not only the colour in the list.
+    auto* const start = buttonWith(*m_window, QStringLiteral("Start demo"));
+    QVERIFY(start != nullptr);
+    const QPushButton* primary = nullptr;
+    for (const QPushButton* const button : m_window->findChildren<QPushButton*>()) {
+        if (button->property("primary").toBool() && button->isVisibleTo(m_window.get())) {
+            primary = button;
+        }
+    }
+    QVERIFY(primary != nullptr);
+    const QImage image = const_cast<QPushButton*>(primary)->grab().toImage();
+    QCOMPARE(image.pixelColor(image.width() / 2, 4), Theme::current().fill);
 }
 
 void TestWindow::drawsLongAndEmptyHistory() {
