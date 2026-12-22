@@ -11,6 +11,7 @@ texts are in `licenses/`, also inside the Windows package.
 | [cpp-httplib](https://github.com/yhirose/cpp-httplib) | 0.72.0 | MIT | Web view |
 | [libxlsxwriter](https://github.com/jmcnamara/libxlsxwriter) with minizip and emyg_dtoa | 1.2.5 | BSD 2-Clause, zlib, MIT | Export to .xlsx |
 | [zlib](https://zlib.net) | 1.4 | zlib | Export to .xlsx |
+| Microsoft Visual C++ runtime: `msvcp140*.dll`, `vcruntime140*.dll` | from Visual Studio 2022 | [Microsoft licence terms](https://visualstudio.microsoft.com/license-terms/), files that may be passed on with a program | Only in the Windows package, not changed |
 
 ## Qt
 
@@ -22,9 +23,9 @@ texts are in `licenses/`, also inside the Windows package.
 - The source code of this Qt version:
   <https://download.qt.io/archive/qt/6.8/6.8.3/submodules/> (`qtbase`, `qtserialport`,
   `qttranslations`).
-- Qt contains parts of other authors under permissive licences. The Windows package has the list
-  that Qt ships (`licenses/qtbase-6.8.3.spdx`); the same list with texts is in the
-  [Qt documentation](https://doc.qt.io/qt-6.8/licenses-used-in-qt.html).
+- Qt contains parts of other authors under permissive licences. Their texts are in
+  `licenses/qt-third-party.txt`, taken from the source code of this Qt version. The Windows package
+  also has the lists that Qt ships (`licenses/qtbase-6.8.3.spdx` and others).
 
 ## Left out on purpose
 

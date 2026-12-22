@@ -34,6 +34,23 @@ foreach ($part in "qtbase", "qtserialport", "qttranslations") {
 }
 Copy-Item "$root/packaging/README.txt" $folder
 
+# Everything in the package has its licence in the package.
+$notices = Get-Content -Raw "$folder/licenses/THIRD_PARTY.txt"
+Get-ChildItem $folder -Filter *.dll | Where-Object { $_.BaseName -notlike "Qt6*" } | ForEach-Object {
+    if ($notices -notmatch [regex]::Escape(($_.BaseName -replace "140.*$", "140"))) {
+        throw "THIRD_PARTY.md does not name $($_.Name)"
+    }
+}
+$texts = Get-Content -Raw "$folder/licenses/qt-third-party.txt"
+foreach ($part in "doubleconversion", "HarfBuzz", "FreeType", "libjpeg", "PCRE2",
+    "Redistribution and use in source and binary forms", "Permission is hereby granted",
+    "The FreeType Project LICENSE", "Independent JPEG Group") {
+    if ($texts -notmatch [regex]::Escape($part)) { throw "qt-third-party.txt lacks: $part" }
+}
+if ($texts -notmatch [regex]::Escape("inside the Qt $((& "$Qt/bin/qmake.exe" -query QT_VERSION)) libraries")) {
+    throw "qt-third-party.txt belongs to another version of Qt"
+}
+
 # Nothing under the GPL may get in by accident.
 $allowed = "Qt6Core", "Qt6Gui", "Qt6Widgets", "Qt6Network", "Qt6Sql", "Qt6SerialPort"
 $extra = Get-ChildItem $folder -Filter "Qt6*.dll" | Where-Object { $_.BaseName -notin $allowed }
