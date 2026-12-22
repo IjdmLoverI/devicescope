@@ -275,6 +275,7 @@ jobs:
       - name: Start the program on a display
         run: |
           apt-get install -qq xvfb > /dev/null
+          ldd "$HOME/Qt/$QT_VERSION/gcc_64/plugins/platforms/libqxcb.so" | grep "not found" && exit 1
           xvfb-run -a build/release/bin/devicescope --demo --after 5 --screenshot display.png
       - uses: actions/upload-artifact@v7
         with:

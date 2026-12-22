@@ -80,7 +80,9 @@ build\release\bin\devicescope.exe --demo
 **Ubuntu 24.04**, with its own compiler:
 
 ```sh
-sudo apt install build-essential cmake ninja-build libgl1-mesa-dev libxkbcommon-dev libxcb-cursor0
+sudo apt install build-essential cmake ninja-build libgl1-mesa-dev libxkbcommon-dev \
+  libglib2.0-0t64 libfontconfig1 libdbus-1-3 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
+  libxcb-keysyms1 libxcb-randr0 libxcb-shape0 libxcb-xkb1
 cmake --preset release -DCMAKE_PREFIX_PATH=$HOME/Qt/6.8.3/gcc_64
 cmake --build --preset release
 build/release/bin/devicescope --demo
