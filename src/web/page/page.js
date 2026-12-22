@@ -8,7 +8,7 @@ const words = uk ? {
   yes: 'так', no: 'ні', minute: 'остання хвилина',
   stopped: 'не з\'єднано', connecting: 'з\'єднання', connected: 'з\'єднано', silent: 'мовчить',
   waiting: 'повторне з\'єднання', ended: 'відтворення завершено',
-  counters: (s) => `Добрих ${s.good} · битих ${s.broken} · втрачено ${s.lost ?? '—'} · ${s.rate} пакетів/с`,
+  counters: (s) => `Добрих ${s.good} · битих ${s.broken} · втрачено ${s.lost ?? '—'} · ${s.rate}\u00a0пакетів/с`,
 } : {
   code: 'Access code (shown in the window of the program)', enter: 'Enter', wrong: 'Wrong code',
   many: 'Too many attempts. Wait a minute.', none: 'The program does not receive data yet.',
@@ -16,7 +16,7 @@ const words = uk ? {
   yes: 'yes', no: 'no', minute: 'last minute',
   stopped: 'not connected', connecting: 'connecting', connected: 'connected', silent: 'silent',
   waiting: 'reconnecting', ended: 'replay finished',
-  counters: (s) => `Good ${s.good} · broken ${s.broken} · lost ${s.lost ?? '—'} · ${s.rate} packets/s`,
+  counters: (s) => `Good ${s.good} · broken ${s.broken} · lost ${s.lost ?? '—'} · ${s.rate}\u00a0packets/s`,
 };
 
 const $ = (id) => document.getElementById(id);

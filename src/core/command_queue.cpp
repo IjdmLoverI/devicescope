@@ -152,7 +152,7 @@ void CommandQueue::deliverRaw(ByteView bytes, Micros at) {
     }
 }
 
-void CommandQueue::reportLate(std::deque<Late>::iterator entry, const Bytes& reply) {
+void CommandQueue::reportLate(const std::deque<Late>::iterator& entry, const Bytes& reply) {
     if (!reply.empty()) { // empty: the end of an answer whose beginning was shown already
         const Bytes beginning(reply.begin(), reply.begin() + static_cast<std::ptrdiff_t>(std::min(
                                                                  reply.size(), kLateShown)));

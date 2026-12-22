@@ -79,7 +79,7 @@ private:
     template <typename Offer> void deliver(Offer offer, Micros at);
     /// The same for raw bytes: every byte goes to one command only.
     void deliverRaw(ByteView bytes, Micros at);
-    void reportLate(std::deque<Late>::iterator entry, const Bytes& reply);
+    void reportLate(const std::deque<Late>::iterator& entry, const Bytes& reply);
     /// From now on the current command waits for its answer as a late one.
     void rememberCurrent(bool blocks, Micros now);
     void next(Micros now);

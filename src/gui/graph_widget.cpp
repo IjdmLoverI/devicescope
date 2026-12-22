@@ -76,13 +76,13 @@ struct Mark {
 std::vector<Mark> marksOf(double low, double high, double step) {
     std::vector<Mark> result;
     const int decimals = decimalsFor(step);
-    const double highest = std::floor(high / step);
-    for (double index = std::ceil(low / step); index <= highest; ++index) {
-        const double value = index * step;
+    const double first = std::ceil(low / step);
+    // The scale has some ten marks. The limit is for numbers so large that "+ 1" changes nothing.
+    const auto count =
+        static_cast<int>(std::clamp(std::floor(high / step) - first + 1, 0.0, 100.0));
+    for (int i = 0; i < count; ++i) {
+        const double value = (first + i) * step;
         result.push_back({value, QString::number(value, 'f', decimals)});
-        if (result.size() > 100) {
-            break; // for numbers so large that "+ 1" changes nothing
-        }
     }
     return result;
 }

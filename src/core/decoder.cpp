@@ -129,7 +129,7 @@ void Decoder::checkLimit(std::size_t index, double value, Micros at, DecodedBatc
     }
     double margin = returnMargin(field, m_highest[index] - m_lowest[index]);
     std::optional<Micros>& insideSince = m_insideSince[index];
-    const bool inside = !(field.min && value < *field.min) && !(field.max && value > *field.max);
+    const bool inside = (!field.min || value >= *field.min) && (!field.max || value <= *field.max);
     if (state == LimitState::Normal || !inside) {
         insideSince.reset();
     } else if (at - insideSince.value_or(at) >= kReturnTime) {
