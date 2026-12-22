@@ -173,7 +173,7 @@ void WebPageTab::showState() {
         network ? tr("Everybody in your network who has the code can see the values. The "
                      "connection is not encrypted, so do this only in a network you trust. The "
                      "page cannot send commands. If a phone does not open the page, a firewall "
-                     "may block the program: Windows asks about it at the first start, and the "
+                     "may block the program: Windows asks about it the first time, and the "
                      "answer can need an administrator.")
                 : tr("A light page with the current values and a graph. Other devices cannot open "
                      "it, and it cannot send commands."));

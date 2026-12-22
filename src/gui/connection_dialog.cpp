@@ -256,7 +256,7 @@ QWidget* ConnectionDialog::buildUdpPage() {
     form->addRow(tr("Listen on port"), m_udpListen);
     form->addRow(tr("Send commands to"), m_udpHost);
     form->addRow(tr("Its port number"), m_udpPort);
-    auto* const firewall = new QLabel(tr("Nothing arrives? A firewall may block the program."));
+    auto* const firewall = new QLabel(tr("Nothing arrives? Check the firewall."));
     firewall->setProperty("muted", true);
     form->addRow(QString(), firewall);
     return page;

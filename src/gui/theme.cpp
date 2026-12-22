@@ -90,10 +90,11 @@ QString styleSheetOf(const Theme& theme) {
                                border-bottom: 1px solid %3; padding: 4px 6px; }
         QTableView { background: %2; border: none; gridline-color: transparent; }
         QTableView::item { padding: 0 4px; }
-        QTableView::indicator { width: 13px; height: 13px; border: 1px solid %6;
+        QTableView::indicator, QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid %6;
                                 border-radius: 3px; background: %2; margin-right: 3px; }
-        QTableView::indicator:checked { background: %4; border-color: %4;
+        QTableView::indicator:checked, QCheckBox::indicator:checked { background: %4; border-color: %4;
                                         image: url(:/icons/check.png); }
+        QCheckBox:focus { color: %4; }
         QSplitter::handle { background: %3; }
         QStatusBar { background: %2; border-top: 1px solid %3; }
         QStatusBar::item { border: none; }

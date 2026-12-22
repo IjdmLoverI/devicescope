@@ -516,7 +516,8 @@ bool MainWindow::mayEndRecording() {
         return true;
     }
     QMessageBox box(QMessageBox::Question, tr("A recording is running"),
-                    tr("This will end the recording. What is recorded so far is saved."),
+                    tr("A recording is running, and this will end it. What is recorded so far "
+                       "is saved."),
                     QMessageBox::NoButton, this);
     const QPushButton* const end = box.addButton(tr("End the recording"), QMessageBox::AcceptRole);
     QPushButton* const keep = box.addButton(tr("Keep recording"), QMessageBox::RejectRole);

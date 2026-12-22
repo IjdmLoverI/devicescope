@@ -504,8 +504,8 @@
         <translation>Багато USB-плат мовчать, доки ці дві лінії не ввімкнено. Вимкніть це для плати, яка перезапускається за кожного з'єднання.</translation>
     </message>
     <message>
-        <source>Nothing arrives? A firewall may block the program.</source>
-        <translation>Нічого не надходить? Програму може блокувати брандмауер.</translation>
+        <source>Nothing arrives? Check the firewall.</source>
+        <translation>Нічого не надходить? Перевірте брандмауер.</translation>
     </message>
 </context>
 <context>
@@ -810,10 +810,6 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
         <translation>Триває запис</translation>
     </message>
     <message>
-        <source>This will end the recording. What is recorded so far is saved.</source>
-        <translation>Ця дія завершить запис. Усе, що вже записано, збережено.</translation>
-    </message>
-    <message>
         <source>End the recording</source>
         <translation>Завершити запис</translation>
     </message>
@@ -828,6 +824,10 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
             <numerusform>Ще %n графіки: збільште вікно у висоту</numerusform>
             <numerusform>Ще %n графіків: збільште вікно у висоту</numerusform>
         </translation>
+    </message>
+    <message>
+        <source>A recording is running, and this will end it. What is recorded so far is saved.</source>
+        <translation>Триває запис, і ця дія його завершить. Усе, що вже записано, збережено.</translation>
     </message>
 </context>
 <context>
@@ -949,7 +949,7 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
     </message>
     <message>
         <source>not finished</source>
-        <translation>не завершено</translation>
+        <translation>незавершений</translation>
     </message>
 </context>
 <context>
@@ -1085,8 +1085,8 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
         <translation>Легка сторінка з поточними значеннями та графіком. Інші пристрої не можуть її відкрити, і вона не може надсилати команди.</translation>
     </message>
     <message>
-        <source>Everybody in your network who has the code can see the values. The connection is not encrypted, so do this only in a network you trust. The page cannot send commands. If a phone does not open the page, a firewall may block the program: Windows asks about it at the first start, and the answer can need an administrator.</source>
-        <translation>Значення бачить кожен у вашій мережі, хто має код. З'єднання не шифрується, тому робіть це лише в мережі, якій довіряєте. Надсилати команди сторінка не може. Якщо телефон не відкриває сторінку, програму може блокувати брандмауер: Windows запитує про це під час першого запуску, і для дозволу може знадобитися адміністратор.</translation>
+        <source>Everybody in your network who has the code can see the values. The connection is not encrypted, so do this only in a network you trust. The page cannot send commands. If a phone does not open the page, a firewall may block the program: Windows asks about it the first time, and the answer can need an administrator.</source>
+        <translation>Значення бачить кожен у вашій мережі, хто має код. З'єднання не шифрується, тому робіть це лише в мережі, якій довіряєте. Надсилати команди сторінка не може. Якщо телефон не відкриває сторінку, програму може блокувати брандмауер: Windows запитує про це першого разу, і для дозволу може знадобитися адміністратор.</translation>
     </message>
 </context>
 </TS>
