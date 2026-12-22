@@ -166,7 +166,7 @@ jobs:
     name: Windows, MSVC and the portable zip
     needs: quick
     runs-on: windows-2022
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: jurplel/install-qt-action@v4
@@ -205,6 +205,11 @@ jobs:
         run: |
           PATH="$QT_ROOT_DIR/bin:$PATH" build/release/bin/devicescope_bench.exe \
             --rates 1000,10000,50000 --seconds 10 --record | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Ten minutes without a pause, before a release
+        shell: bash
+        run: |
+          PATH="$QT_ROOT_DIR/bin:$PATH" build/release/bin/devicescope_bench.exe \
+            --rates 10000 --seconds 600 --record | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: DeviceScope-windows

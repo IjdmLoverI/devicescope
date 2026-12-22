@@ -12,25 +12,28 @@ without the sending process.
 ```
 cmake --preset release -DDS_BUILD_BENCH=ON
 cmake --build --preset release
-build/release/bin/devicescope_bench --rates 1000,10000,50000,200000 --seconds 12
-build/release/bin/devicescope_bench --rates 10000,50000 --seconds 12 --record
+build/release/bin/devicescope_bench --rates 1000,10000,50000,200000 --seconds 60
+build/release/bin/devicescope_bench --rates 10000,50000 --seconds 60 --record
 ```
 
 **Result.** 22 December 2026, laptop with an Intel Core i7-10750H and 16 GB of memory, Windows 10,
 Qt 6.8.3, RelWithDebInfo build with clang (llvm-mingw). The window was drawn into memory (the
-"offscreen" platform of Qt), not on a screen.
+"offscreen" platform of Qt), not on a screen. One minute for every row.
 
 | Packets/s | Recording | Sent | Received | Lost | Broken | Behind, s | Processor, % of one core | Memory, MB |
 |---|---|---|---|---|---|---|---|---|
-| 998 | no | 12,000 | 12,000 | 0 | 0 | 0.03 | 5 | 53 |
-| 9,985 | no | 120,000 | 120,000 | 0 | 0 | 0.00 | 5 | 57 |
-| 49,871 | no | 600,000 | 600,000 | 0 | 0 | 0.00 | 5 | 58 |
-| 199,601 | no | 2,400,000 | 2,400,000 | 0 | 0 | 0.00 | 6 | 60 |
-| 9,986 | yes | 120,000 | 120,000 | 0 | 0 | 0.00 | 7 | 43 |
-| 49,888 | yes | 600,000 | 600,000 | 0 | 0 | 0.00 | 9 | 45 |
+| 1,000 | no | 60,000 | 60,000 | 0 | 0 | 0.05 | 6 | 40 |
+| 9,997 | no | 600,000 | 600,000 | 0 | 0 | 0.00 | 8 | 42 |
+| 49,979 | no | 3,000,000 | 3,000,000 | 0 | 0 | 0.00 | 14 | 44 |
+| 199,913 | no | 12,000,000 | 12,000,000 | 0 | 0 | 0.00 | 20 | 47 |
+| 9,996 | yes | 600,000 | 600,000 | 0 | 0 | 0.09 | 13 | 44 |
+| 49,982 | yes | 3,000,000 | 3,000,000 | 0 | 0 | 0.00 | 13 | 46 |
 
-@SOAK@
+**What the measurement changed.** The first runs were 12 seconds long and showed 5 % of a core. With
+a full graph it was 30 %: the painter spent most of the time on the outline of one long path. The
+lines are now drawn as short pieces.
 
 **What it does not show.** TCP slows the sender down instead of losing data, so "behind" is the
 number to watch, not "lost". A serial port is far slower than any row of this table. The numbers are
-from one computer and one run; CI repeats the measurement on every change and prints its own table.
+from one computer and one run, while other programs were open. CI repeats a short measurement on
+every change and prints its own table.
