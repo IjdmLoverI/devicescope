@@ -54,10 +54,10 @@ def check_drawing(browser):
     page.wait_for_selector(".card")
     page.evaluate("() => { socket.onmessage = () => { heard = Date.now(); }; }")
 
-    slow = [(ago, 20 + ago % 10 / 10) for ago in range(55, 0, -5)]
+    slow = [(ago, 20.0) for ago in range(55, 0, -5)]
     page.evaluate("(s) => render(s)", state_of(slow))
     drawn = page.evaluate(ACCENT)
-    assert drawn > 200, f"a device that sends every 5 s has no line: {drawn}"
+    assert drawn > 1000, f"a device that sends every 5 s has no line, only dots: {drawn}"
     page.evaluate("(s) => render(s)", state_of([(30, 20.0)]))
     drawn = page.evaluate(ACCENT)
     assert drawn > 5, f"a single packet has no dot: {drawn}"

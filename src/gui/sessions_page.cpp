@@ -217,8 +217,8 @@ void SessionsPage::exportTo(const QString& target) {
             QMetaObject::invokeMethod(
                 qApp,
                 [page, percent] {
-                    if (page) {
-                        page->m_progress->setValue(percent);
+                    if (SessionsPage* const alive = page) {
+                        alive->m_progress->setValue(percent);
                     }
                 },
                 Qt::QueuedConnection);

@@ -542,7 +542,11 @@ void TestWindow::packetsAloneAreVisible() {
     graph.setStore(oneField(R"("type": "f32")", values, 31s));
     graph.setFieldShown(0, true);
     const QImage image = graph.grab().toImage();
-    QVERIFY(hasColor(image, QRect(400, 30, 190, 330), Theme::current().line(0).rgb()));
+    for (const int at : {15, 20, 25, 30}) { // the picture ends at 31 s, 14 pixels from the edge
+        const int x = 586 - (31 - at) * (586 - 62) / 32;
+        QVERIFY2(hasColor(image, QRect(x - 4, 30, 9, 330), Theme::current().line(0).rgb()),
+                 qPrintable(QString::number(at)));
+    }
 }
 
 void TestWindow::onlyYesAndNoGetTheirOwnScale() {
