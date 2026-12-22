@@ -82,7 +82,9 @@ void Link::drop() {
     emit interrupted();
 }
 
-void Link::retryLater(Message reason) { // a copy: the original may go away with the source
+// By value: the original may belong to the source that goes away in drop().
+// NOLINTNEXTLINE(performance-unnecessary-value-param)
+void Link::retryLater(Message reason) {
     drop();
     const milliseconds pause = m_backoff.next();
     m_retryTimer.start(pause);

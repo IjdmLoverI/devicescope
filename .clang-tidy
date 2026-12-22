@@ -29,6 +29,7 @@ Checks: >
   readability-implicit-bool-conversion,
   readability-misleading-indentation,
   readability-redundant-*,
+  -readability-redundant-member-init,
   readability-simplify-*
 WarningsAsErrors: '*'
 HeaderFilterRegex: '(src|tests)/.*\.h$'

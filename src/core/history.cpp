@@ -13,7 +13,7 @@ std::span<double> History::Ring::append(Micros at) {
         cells.resize(cells.size() + width);
     } else {
         place = head;
-        head = (head + 1) % capacity;
+        head = head + 1 == capacity ? 0 : head + 1;
         times[place] = at;
     }
     return std::span(cells).subspan(place * width, width);
