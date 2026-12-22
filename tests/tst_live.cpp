@@ -45,6 +45,7 @@ private slots:
     void limitEventsDoNotRepeat();
     void limitOfZeroDoesNotRepeatEvents_data();
     void limitOfZeroDoesNotRepeatEvents();
+    void valueOnItsLimitIsNormalAfterAWhile();
     void longEntriesAreCut();
 
     void historyKeepsMemoryLimit();
@@ -192,6 +193,31 @@ void TestLive::limitOfZeroDoesNotRepeatEvents() {
     decoder.feed(1s, encodePacket(format, std::vector<double>{normal}), batch);
     QCOMPARE(batch.limits.size(), 2U);
     QVERIFY(batch.limits[1].state == LimitState::Normal);
+}
+
+/// An error code: zero is good, and it never goes below zero.
+void TestLive::valueOnItsLimitIsNormalAfterAWhile() {
+    const auto format = std::get<PacketFormat>(parsePacketFormat(
+        R"({ "name": "z", "byteOrder": "big", "start": "01",
+             "fields": [ { "name": "error", "type": "i16", "max": 0 } ] })"));
+    Decoder decoder(format);
+    DecodedBatch batch;
+    const auto feed = [&](Micros at, double value) {
+        decoder.feed(at, encodePacket(format, std::vector<double>{value}), batch);
+    };
+    feed(1s, 0);
+    feed(2s, 7);
+    feed(3s, 0);
+    feed(5s, 0);
+    QCOMPARE(batch.limits.size(), 1U);
+    feed(6s, 7); // it was too early to call it normal
+    feed(7s, 0);
+    feed(11s, 0);
+    QCOMPARE(batch.limits.size(), 1U);
+    feed(12s, 0);
+    QCOMPARE(batch.limits.size(), 2U);
+    QVERIFY(batch.limits[1].state == LimitState::Normal);
+    QVERIFY(batch.limits[1].at == 12s);
 }
 
 void TestLive::limitEventsDoNotRepeat() {

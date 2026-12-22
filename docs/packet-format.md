@@ -58,5 +58,5 @@ newer device with more of them keeps working.
 | `scale`, `offset` | Shown value = number × scale + offset |
 | `unit` | Like `label`. Fields with the same unit share one scale on the graph |
 | `decimals` | Digits after the point on the screen. When left out: three for `f32` and `f64`, otherwise as many as `scale` and `offset` have. Exports are not rounded to these digits; only whole numbers above 2^53 (about 9e15) are rounded, to about 16 digits |
-| `min`, `max` | The normal range. Leaving it gives a warning and an event in the recording |
+| `min`, `max` | The normal range. Leaving it gives a warning and an event in the recording. The warning ends when the value is clearly inside again, or has been inside for five seconds |
 | `role` | `sequence` marks the packet number. It grows by one with every packet and lets the program count lost packets |

@@ -9,8 +9,10 @@ namespace ds {
 namespace {
 
 /// A value that trembles at its limit must not give an event with every packet: it has to come
-/// back inside by this part of the range.
+/// back inside by this part of the range...
 constexpr double kReturnPart = 0.02;
+/// ...or to stay inside for this long. An error code that returns to zero never goes below it.
+constexpr Micros kReturnTime = std::chrono::seconds(5);
 
 LogEntry logEntry(Micros at, LogKind kind, ByteView bytes,
                   BrokenReason reason = BrokenReason::Checksum) {
@@ -82,7 +84,8 @@ Decoder::Decoder(const PacketFormat& format)
       m_tracker(m_number ? fieldSize(format.fields[*m_number].type) : 1),
       m_limits(format.fields.size(), LimitState::Normal),
       m_lowest(format.fields.size(), std::numeric_limits<double>::infinity()),
-      m_highest(format.fields.size(), -std::numeric_limits<double>::infinity()) {}
+      m_highest(format.fields.size(), -std::numeric_limits<double>::infinity()),
+      m_insideSince(format.fields.size()) {}
 
 void Decoder::feed(Micros at, ByteView bytes, DecodedBatch& out) {
     idle(at, out);
@@ -124,7 +127,16 @@ void Decoder::checkLimit(std::size_t index, double value, Micros at, DecodedBatc
         m_lowest[index] = std::fmin(m_lowest[index], value);
         m_highest[index] = std::fmax(m_highest[index], value);
     }
-    const double margin = returnMargin(field, m_highest[index] - m_lowest[index]);
+    double margin = returnMargin(field, m_highest[index] - m_lowest[index]);
+    std::optional<Micros>& insideSince = m_insideSince[index];
+    const bool inside = !(field.min && value < *field.min) && !(field.max && value > *field.max);
+    if (state == LimitState::Normal || !inside) {
+        insideSince.reset();
+    } else if (at - insideSince.value_or(at) >= kReturnTime) {
+        margin = 0;
+    } else {
+        insideSince = insideSince.value_or(at);
+    }
     const bool tooLow =
         field.min && value < *field.min + (state == LimitState::Below ? margin : 0.0);
     const bool tooHigh =

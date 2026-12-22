@@ -4,6 +4,7 @@
 #include "core/stream_parser.h"
 
 #include <chrono>
+#include <optional>
 #include <vector>
 
 namespace ds {
@@ -85,6 +86,8 @@ private:
     /// The smallest and the largest value of every field, see checkLimit().
     std::vector<double> m_lowest;
     std::vector<double> m_highest;
+    /// Since when a value that had left its limits is inside again.
+    std::vector<std::optional<Micros>> m_insideSince;
     Counters m_counters;
     Micros m_lastAt{0};
 };
