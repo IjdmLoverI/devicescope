@@ -32,8 +32,15 @@ Recorder::Recorder(QString file, SessionInfo info, Micros base, qint64 largestQu
       m_thread([this] { work(); }) {}
 
 Recorder::~Recorder() {
+    waitUntilSaved();
+}
+
+void Recorder::waitUntilSaved() {
     finish();
-    m_thread.join();
+    const std::scoped_lock lock(m_joinMutex);
+    if (m_thread.joinable()) {
+        m_thread.join();
+    }
 }
 
 /// Says in the session how much was thrown away. The mark of a restart keeps the parser from
@@ -59,7 +66,7 @@ void Recorder::add(Micros at, RecordKind kind, const QByteArray& bytes) {
     }
     const Micros relative = std::max(at - m_base, Micros(0));
     m_lastAt = relative;
-    if (m_queuedBytes + bytes.size() + kItemCost > m_largestQueue) {
+    if (m_queuedBytes + m_writingBytes + bytes.size() + kItemCost > m_largestQueue) {
         m_missing += bytes.size();
         m_status.dropped += bytes.size();
         return;
@@ -73,7 +80,7 @@ void Recorder::add(Micros at, RecordKind kind, const QByteArray& bytes) {
 void Recorder::addEvent(const Event& event) {
     const std::scoped_lock lock(m_mutex);
     if (m_finish || m_status.state == RecorderStatus::State::Failed ||
-        m_queuedBytes + kItemCost > m_largestQueue) {
+        m_queuedBytes + m_writingBytes + kItemCost > m_largestQueue) {
         return;
     }
     m_queue.push_back({.record = std::nullopt,
@@ -137,7 +144,7 @@ void Recorder::writeAll(Database& database) {
             std::unique_lock lock(m_mutex);
             m_wake.wait_for(lock, kPortion, [this] { return m_finish; });
             items.swap(m_queue);
-            m_queuedBytes = 0;
+            m_writingBytes = std::exchange(m_queuedBytes, 0);
             last = m_finish;
         }
         if (!save(database, items)) {

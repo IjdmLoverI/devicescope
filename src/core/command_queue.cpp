@@ -17,7 +17,9 @@ const Message& lostConnection() {
 }
 
 std::string shown(const Bytes& reply, Command::Encoding encoding) {
-    return encoding == Command::Encoding::Text ? toPrintable(reply) : toHex(reply);
+    const std::string text =
+        encoding == Command::Encoding::Text ? toPrintable(reply) : toHex(reply);
+    return reply.size() < ReplyMatcher::kLongest ? text : text + " (cut)";
 }
 
 } // namespace
@@ -36,6 +38,9 @@ void CommandQueue::add(Command command, std::uint64_t id, std::int64_t wallMs, M
     if (m_waiting.size() >= kLargest) {
         fail(item, Message(QT_TRANSLATE_NOOP("Command", "Too many commands are waiting")));
         return;
+    }
+    if (!busy()) {
+        m_lines.clear(); // the beginning of a line from before is of no interest
     }
     m_waiting.push_back(std::move(item));
     next(now);
@@ -111,26 +116,45 @@ void CommandQueue::replied(const Bytes& reply, Micros now) {
     finish(CommandState::Replied, {}, now);
 }
 
-void CommandQueue::received(const LogEntry& entry) {
+template <typename Offer> void CommandQueue::deliver(Offer offer, Micros at) {
     // A number proves whose answer it is. Without it an old command has the first right.
     if (m_current && m_matcher && m_current->prepared.numbered) {
-        if (const std::optional<Bytes> reply = m_matcher->offer(entry)) {
-            replied(*reply, entry.at);
+        if (const std::optional<Bytes> reply = offer(*m_matcher)) {
+            replied(*reply, at);
             return;
         }
     }
     for (auto late = m_late.begin(); late != m_late.end(); ++late) {
-        if (const std::optional<Bytes> reply = late->matcher.offer(entry)) {
+        if (const std::optional<Bytes> reply = offer(late->matcher)) {
             m_owner.lateReply(late->name, shown(*reply, late->encoding));
             m_late.erase(late);
-            next(entry.at);
+            next(at);
             return;
         }
     }
     if (m_current && m_matcher && !m_current->prepared.numbered) {
-        if (const std::optional<Bytes> reply = m_matcher->offer(entry)) {
-            replied(*reply, entry.at);
+        if (const std::optional<Bytes> reply = offer(*m_matcher)) {
+            replied(*reply, at);
         }
+    }
+}
+
+void CommandQueue::received(const LogEntry& entry) {
+    switch (entry.kind) {
+    case LogKind::Sent:
+        return;
+    case LogKind::Packet:
+        deliver([&](ReplyMatcher& matcher) { return matcher.offerPacket(entry.bytes); }, entry.at);
+        return;
+    case LogKind::Broken:
+    case LogKind::Loose:
+        // One read may hold answers to several commands: every line looks for its own.
+        for (const Bytes& line : m_lines.feed(entry.bytes)) {
+            deliver([&](const ReplyMatcher& matcher) { return matcher.offerLine(line); }, entry.at);
+        }
+        deliver([&](ReplyMatcher& matcher) { return matcher.offerRaw(entry.bytes, entry.at); },
+                entry.at);
+        return;
     }
 }
 
@@ -150,9 +174,15 @@ void CommandQueue::tick(Micros now) {
     }
     if (m_current && m_current->record.state == CommandState::Sending &&
         now - m_sentAt >= m_current->command.timeout + kSettle) {
-        finish(CommandState::Failed,
-               Message(QT_TRANSLATE_NOOP("Command", "The system did not take the bytes in time")),
-               now);
+        m_current->record.state = CommandState::Failed;
+        m_current->record.detail = Message(QT_TRANSLATE_NOOP(
+            "Command", "The system did not take the bytes in time, so the connection was dropped"));
+        m_owner.changed(m_current->record);
+        m_current.reset();
+        m_matcher.reset();
+        // Not next(): these bytes and a new command could then leave together, and the device would
+        // answer the old one first.
+        m_owner.stuck();
         return;
     }
     if (m_current && m_current->record.state == CommandState::Waiting &&

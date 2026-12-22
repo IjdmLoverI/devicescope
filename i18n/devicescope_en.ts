@@ -27,5 +27,12 @@
             <numerusform>Saved %n packets to %1</numerusform>
         </translation>
     </message>
+    <message numerus="yes">
+        <source>The recording is damaged. Only the first %n packet(s) were saved to %1. Reason: %2</source>
+        <translation>
+            <numerusform>The recording is damaged. Only the first packet was saved to %1. Reason: %2</numerusform>
+            <numerusform>The recording is damaged. Only the first %n packets were saved to %1. Reason: %2</numerusform>
+        </translation>
+    </message>
 </context>
 </TS>

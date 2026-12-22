@@ -273,7 +273,7 @@ QWidget* MainWindow::buildLogPage() {
     };
     m_logView->setColumnWidth(LogModel::Number, width("00000000"));
     m_logView->setColumnWidth(LogModel::Time, width("00:00:00.000"));
-    m_logView->setColumnWidth(LogModel::Kind, width("→ надіслано"));
+    m_logView->setColumnWidth(LogModel::Kind, width("← bad checksum"));
     m_logView->setColumnWidth(LogModel::Size, width("Байтів"));
     m_logMode = new QComboBox;
     m_logMode->setSizeAdjustPolicy(QComboBox::AdjustToContents);

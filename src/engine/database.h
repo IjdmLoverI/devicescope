@@ -58,11 +58,14 @@ public:
     /// The last error, in English.
     [[nodiscard]] QString error() const { return m_error; }
 
-    [[nodiscard]] std::vector<SessionInfo> sessions();
+    // Nothing or false means that the file could not be read, see error(). An empty list is a good
+    // answer; the two must never be mixed up, or a damaged recording would look like a short one.
+    [[nodiscard]] std::optional<std::vector<SessionInfo>> sessions();
     [[nodiscard]] std::optional<SessionInfo> session(qint64 id);
-    /// The next records after the record `after`, at most `limit`.
-    [[nodiscard]] std::vector<Record> records(qint64 session, qint64 after, int limit);
-    [[nodiscard]] std::vector<StoredEvent> events(qint64 session);
+    /// Puts the next records after the record `after` into `page`, at most `limit`. After an error
+    /// the page holds what was read before it.
+    [[nodiscard]] bool records(qint64 session, qint64 after, int limit, std::vector<Record>& page);
+    [[nodiscard]] std::optional<std::vector<StoredEvent>> events(qint64 session);
 
     // For the recorder. Every function returns false on an error.
     [[nodiscard]] bool begin();

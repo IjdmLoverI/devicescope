@@ -146,8 +146,9 @@ void SessionsPage::reload(qint64 active) {
             List list;
             if (QFile::exists(file)) {
                 Database database(file);
-                if (database.open()) {
-                    list.sessions = database.sessions();
+                auto sessions = database.open() ? database.sessions() : std::nullopt;
+                if (sessions) {
+                    list.sessions = *std::move(sessions);
                 } else {
                     list.error = database.error();
                 }
@@ -237,6 +238,11 @@ void SessionsPage::showResult(const ExportResult& result, const QString& target)
         m_message->setFullText(
             tr("Saved %n packet(s) to %1", nullptr, static_cast<int>(result.rows))
                 .arg(QDir::toNativeSeparators(target)));
+    } else if (result.partial) {
+        m_message->setFullText(tr("The recording is damaged. Only the first %n packet(s) were "
+                                  "saved to %1. Reason: %2",
+                                  nullptr, static_cast<int>(result.rows))
+                                   .arg(QDir::toNativeSeparators(result.file), result.error));
     } else if (result.cancelled) {
         m_message->setFullText(tr("The export was cancelled"));
     } else {

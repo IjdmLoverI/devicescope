@@ -119,6 +119,8 @@ void SerialSource::close() {
     m_presence.stop();
     m_port.disconnect(this);
     if (m_port.isOpen()) {
+        // Bytes that the device does not take would hold the close() of some systems for long.
+        m_port.clear(QSerialPort::Output);
         m_port.close();
     }
 }

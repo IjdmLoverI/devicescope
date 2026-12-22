@@ -2,6 +2,8 @@
 #include "core/command_queue.h"
 #include "engine/engine.h"
 
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QtTest>
 
 using namespace ds;
@@ -12,29 +14,29 @@ namespace {
 /// Plays the connection and writes down everything the queue says.
 class Recorded final : public CommandQueue::Owner {
 public:
-    void transmit(std::uint64_t id, const Bytes& bytes) override {
+    void transmit(std::uint64_t /*id*/, const Bytes& bytes) override {
         transmitted.push_back(toPrintable(bytes));
-        lastId = id;
     }
     void changed(const CommandRecord& record) override { records[record.id] = record; }
     void lateReply(const std::string& commandName, const std::string& reply) override {
         late.push_back(commandName + "=" + reply);
     }
+    void stuck() override {
+        ++timesStuck;
+        queue->disconnected(0ms); // what the engine does by dropping the connection
+    }
 
     std::vector<std::string> transmitted;
     std::map<std::uint64_t, CommandRecord> records;
     std::vector<std::string> late;
-    std::uint64_t lastId = 0;
+    int timesStuck = 0;
+    CommandQueue* queue = nullptr;
 };
 
 LogEntry text(const char* bytes, Micros at = 0ms) {
     const ByteView view = asBytes(bytes);
-    return {at, LogKind::Loose, Bytes(view.begin(), view.end()), view.size()};
-}
-
-LogEntry raw(Bytes bytes, LogKind kind, Micros at = 0ms) {
-    const std::size_t size = bytes.size();
-    return {at, kind, std::move(bytes), size};
+    return {at, LogKind::Loose, BrokenReason::Checksum, Bytes(view.begin(), view.end()),
+            view.size()};
 }
 
 Command plain(const char* line, const char* reply = "") {
@@ -52,18 +54,25 @@ private slots:
     void reportsMistakes();
     void findsTextReplyInPieces();
     void findsHexReplyBetweenPackets();
+    void everyLineFindsItsOwnCommand_data();
+    void everyLineFindsItsOwnCommand();
     void sendsOneAtATime();
     void lateReplyIsNotGivenToTheNextCommand();
     void silenceAfterTimeoutFreesTheQueue();
     void numberedCommandsDoNotWait();
     void numberIsComparedWhole();
     void lostConnectionFailsAll();
-    void stuckWriteFails();
+    void stuckWriteDropsTheConnection();
     void queueHasALimit();
 
     void simulatorAnswers();
     void simulatorLateAnswer();
     void notSentWithoutConnection();
+    void longAnswer_data();
+    void longAnswer();
+    void silenceDoesNotBreakAWaitingCommand();
+    void stuckBytesDoNotReachTheNextConnection();
+    void stopEndsWaitingCommands();
 };
 
 void TestCommands::preparesBytes_data() {
@@ -114,38 +123,59 @@ void TestCommands::reportsMistakes() {
 }
 
 void TestCommands::findsTextReplyInPieces() {
-    ReplyMatcher matcher(Command::Encoding::Text, Bytes{'O', 'K'});
-    QVERIFY(!matcher.offer(text("NO\r\nO")));
-    QVERIFY(!matcher.offer(raw({0xAA, 0x55}, LogKind::Packet))); // values go on in between
-    QVERIFY(!matcher.offer(text("K 12")));
-    const auto reply = matcher.offer(text(" done\r\nrest"));
-    QVERIFY(reply.has_value());
-    QCOMPARE(toPrintable(*reply), std::string("OK 12 done"));
+    LineSplitter lines;
+    QCOMPARE(lines.feed(asBytes("NO\r\nO")).size(), 1U);
+    QVERIFY(lines.feed(asBytes("K 12")).empty());
+    const std::vector<Bytes> more = lines.feed(asBytes(" done\r\n\r\nx\nrest"));
+    QCOMPARE(more.size(), 2U); // empty lines are nothing
+    QCOMPARE(toPrintable(more[0]), std::string("OK 12 done"));
 
-    ReplyMatcher noisy(Command::Encoding::Text, Bytes{'O', 'K'});
-    const auto cleaned = noisy.offer(text("\x02\x7F?OK\n"));
-    QVERIFY(cleaned.has_value());
-    QCOMPARE(toPrintable(*cleaned), std::string("OK"));
-
-    ReplyMatcher any(Command::Encoding::Text, {});
-    QVERIFY(!any.offer(raw({'x', '\n'}, LogKind::Packet)));
-    QVERIFY(!any.offer(text("\r\n\r\n")));
-    QVERIFY(any.offer(text("anything\n")).has_value());
+    const ReplyMatcher matcher(Command::Encoding::Text, Bytes{'O', 'K'});
+    QVERIFY(matcher.offerLine(asBytes("OK 12")).has_value());
+    QVERIFY(!matcher.offerLine(asBytes("NO")).has_value());
+    const auto cleaned = matcher.offerLine(asBytes("\x02\x7F?OK")); // noise before a good answer
+    QCOMPARE(toPrintable(cleaned.value_or(Bytes{})), std::string("OK"));
+    QVERIFY(ReplyMatcher(Command::Encoding::Text, {}).offerLine(asBytes("any")).has_value());
+    QVERIFY(!ReplyMatcher(Command::Encoding::Text, {}).offerPacket(asBytes("x")).has_value());
 }
 
 void TestCommands::findsHexReplyBetweenPackets() {
     ReplyMatcher matcher(Command::Encoding::Hex, Bytes{0x01, 0x83});
-    QVERIFY(!matcher.offer(raw({0x55, 0x01}, LogKind::Loose, 10ms)));
-    QVERIFY(!matcher.offer(raw({0x83, 0x02}, LogKind::Loose, 20ms)));
+    QVERIFY(!matcher.offerRaw(Bytes{0x55, 0x01}, 10ms));
+    QVERIFY(!matcher.offerRaw(Bytes{0x83, 0x02}, 20ms));
     QVERIFY(!matcher.idle(50ms));
-    QVERIFY(!matcher.offer(raw({0xC0}, LogKind::Loose, 55ms)));
+    QVERIFY(!matcher.offerRaw(Bytes{0xC0}, 55ms));
     const auto reply = matcher.idle(100ms);
     QCOMPARE(reply.value_or(Bytes{}), (Bytes{0x01, 0x83, 0x02, 0xC0}));
 
     // A packet of the description may itself be the answer.
     ReplyMatcher packet(Command::Encoding::Hex, Bytes{0xAA, 0x55, 0x09});
-    QVERIFY(!packet.offer(raw({0xAA, 0x55, 0x08}, LogKind::Packet)));
-    QVERIFY(packet.offer(raw({0xAA, 0x55, 0x09}, LogKind::Packet)).has_value());
+    QVERIFY(!packet.offerPacket(Bytes{0xAA, 0x55, 0x08}));
+    QVERIFY(packet.offerPacket(Bytes{0xAA, 0x55, 0x09}).has_value());
+}
+
+void TestCommands::everyLineFindsItsOwnCommand_data() {
+    QTest::addColumn<QStringList>("pieces");
+    QTest::newRow("both in one read") << QStringList{"@1 old\r\nPONG\r\n"};
+    QTest::newRow("cut in the middle") << QStringList{"@1 o", "ld\r\n", "PONG\r\n"};
+    QTest::newRow("byte by byte") << QStringList{"@1 old\r", "\nP", "O", "NG", "\r", "\n"};
+}
+
+void TestCommands::everyLineFindsItsOwnCommand() {
+    QFETCH(QStringList, pieces);
+    Recorded owner;
+    CommandQueue queue(owner);
+    queue.add(plain("@{id} GET", "@{id} "), 1, 0, 0ms);
+    queue.sent(1, 0ms);
+    queue.tick(1000ms); // a numbered command that did not get its answer in time
+    queue.add(plain("PING"), 2, 0, 1000ms);
+    queue.sent(2, 1000ms);
+    for (const QString& piece : pieces) {
+        queue.received(text(piece.toLatin1().constData(), 1100ms));
+    }
+    QCOMPARE(owner.late, std::vector<std::string>{"@{id} GET=@1 old"});
+    QVERIFY(owner.records[2].state == CommandState::Replied);
+    QCOMPARE(owner.records[2].reply, std::string("PONG"));
 }
 
 void TestCommands::sendsOneAtATime() {
@@ -221,8 +251,7 @@ void TestCommands::numberedCommandsDoNotWait() {
     queue.received(text("@1 old\n@2 new\n", 1100ms));
     QCOMPARE(owner.records[2].reply, std::string("@2 new"));
     QVERIFY(owner.records[1].state == CommandState::TimedOut);
-    queue.received(text("@1 again\n", 1200ms));
-    QCOMPARE(owner.late, std::vector<std::string>{"@{id} GET=@1 again"});
+    QCOMPARE(owner.late, std::vector<std::string>{"@{id} GET=@1 old"});
 }
 
 void TestCommands::numberIsComparedWhole() {
@@ -251,14 +280,21 @@ void TestCommands::lostConnectionFailsAll() {
     QVERIFY(!queue.busy());
 }
 
-void TestCommands::stuckWriteFails() {
+void TestCommands::stuckWriteDropsTheConnection() {
     Recorded owner;
     CommandQueue queue(owner);
-    queue.add(plain("X"), 1, 0, 0ms); // sent() never comes, for example because of flow control
+    owner.queue = &queue;
+    queue.add(plain("A"), 1, 0, 0ms); // sent() never comes, for example because of flow control
+    queue.add(plain("B"), 2, 0, 0ms);
     queue.tick(2999ms);
     QVERIFY(owner.records[1].state == CommandState::Sending);
     queue.tick(3000ms);
     QVERIFY(owner.records[1].state == CommandState::Failed);
+    // The bytes of A are still in the port. If B followed them, it would get the answer to A.
+    QCOMPARE(owner.timesStuck, 1);
+    QCOMPARE(owner.transmitted.size(), 1U);
+    QVERIFY(owner.records[2].state == CommandState::Failed);
+    QVERIFY(!queue.busy());
 }
 
 void TestCommands::queueHasALimit() {
@@ -328,6 +364,170 @@ void TestCommands::notSentWithoutConnection() {
     QTRY_VERIFY(lastState(engine) == CommandState::Failed);
     QCOMPARE(engine.store()->commands().back().detail.english(),
              std::string("Not sent: there is no connection"));
+}
+
+namespace {
+
+/// A TCP device that speaks only when the test tells it.
+class Device {
+public:
+    Device() { m_server.listen(QHostAddress::LocalHost); }
+    [[nodiscard]] TcpSettings settings() const {
+        return {QStringLiteral("127.0.0.1"), m_server.serverPort()};
+    }
+    /// Waits until the program connects.
+    bool connected() {
+        if (!QTest::qWaitFor([this] { return m_server.hasPendingConnections(); }, 5000)) {
+            return false;
+        }
+        m_socket = m_server.nextPendingConnection();
+        return true;
+    }
+    [[nodiscard]] bool waitsForMore() const { return m_server.hasPendingConnections(); }
+    [[nodiscard]] QTcpSocket& socket() { return *m_socket; }
+
+private:
+    QTcpServer m_server;
+    QTcpSocket* m_socket = nullptr;
+};
+
+} // namespace
+
+void TestCommands::longAnswer_data() {
+    QTest::addColumn<int>("length");
+    QTest::addColumn<int>("cut");
+    QTest::newRow("in one read") << 300 << 0;
+    QTest::newRow("in two reads") << 300 << 150;
+    QTest::newRow("much longer") << 5000 << 0;
+}
+
+/// The raw log shows only the beginning of a long entry; the search for the answer sees all of it.
+void TestCommands::longAnswer() {
+    QFETCH(int, length);
+    QFETCH(int, cut);
+    Device device;
+    Engine engine;
+    engine.start(device.settings(), weather(), {});
+    QVERIFY(device.connected());
+    QTRY_VERIFY(engine.store()->status().state == LinkState::Connected);
+    engine.send({.line = "INFO", .timeout = 3000ms});
+    QTRY_COMPARE(device.socket().bytesAvailable(), 6);
+    const QByteArray answer = QByteArray(length, 'a') + "\r\n";
+    if (cut > 0) {
+        device.socket().write(answer.left(cut));
+        device.socket().flush();
+        QTest::qWait(60);
+    }
+    device.socket().write(answer.mid(cut));
+    QTRY_VERIFY(lastState(engine) == CommandState::Replied);
+    QCOMPARE(engine.store()->commands().back().reply,
+             std::string(static_cast<size_t>(length), 'a'));
+}
+
+void TestCommands::silenceDoesNotBreakAWaitingCommand() {
+    Device device;
+    LinkPolicy policy;
+    policy.silenceLimit = 300ms;
+    Engine engine;
+    engine.start(device.settings(), weather(), policy);
+    QVERIFY(device.connected());
+    QTRY_VERIFY(engine.store()->status().state == LinkState::Connected);
+    engine.send({.line = "CALIBRATE", .timeout = 5000ms});
+    QTRY_VERIFY(device.socket().bytesAvailable() > 0);
+    QTest::qWait(1000); // three times the limit of silence
+    QVERIFY(lastState(engine) == CommandState::Waiting);
+    QVERIFY(!device.waitsForMore());
+    device.socket().write("DONE\n");
+    QTRY_VERIFY(lastState(engine) == CommandState::Replied);
+    // And when nobody waits for anything, the limit works again.
+    QVERIFY(device.connected());
+}
+
+namespace {
+
+/// A port that takes no bytes, like RTS/CTS held by the device. It remembers what it was given.
+class HeldSource final : public Source {
+public:
+    struct Log {
+        int opened = 0;
+        QList<QByteArray> written;
+    };
+    HeldSource(std::shared_ptr<Log> log, std::shared_ptr<std::mutex> mutex)
+        : m_log(std::move(log)), m_mutex(std::move(mutex)) {}
+    void open() override {
+        {
+            const std::scoped_lock lock(*m_mutex);
+            m_first = ++m_log->opened == 1;
+        }
+        emit opened();
+    }
+    void close() override {}
+
+private:
+    bool writeBytes(const QByteArray& bytes) override {
+        {
+            const std::scoped_lock lock(*m_mutex);
+            m_log->written += bytes;
+        }
+        if (!m_first) { // the second connection works and answers at once
+            QMetaObject::invokeMethod(
+                this,
+                [this, bytes] {
+                    bytesWritten(bytes.size());
+                    emit received("value of " + bytes);
+                },
+                Qt::QueuedConnection);
+        }
+        return true;
+    }
+    std::shared_ptr<Log> m_log;
+    std::shared_ptr<std::mutex> m_mutex;
+    bool m_first = false;
+};
+
+} // namespace
+
+void TestCommands::stuckBytesDoNotReachTheNextConnection() {
+    const auto log = std::make_shared<HeldSource::Log>();
+    const auto mutex = std::make_shared<std::mutex>();
+    LinkPolicy policy;
+    policy.silenceLimit = 0ms;
+    policy.firstPause = 20ms;
+    Engine engine;
+    engine.start([log, mutex] { return std::make_unique<HeldSource>(log, mutex); }, weather(),
+                 policy, QStringLiteral("held"), 0);
+    QTRY_VERIFY(engine.store()->status().state == LinkState::Connected);
+    engine.send({.line = "A", .timeout = 100ms});
+    QTRY_VERIFY(lastState(engine) == CommandState::Failed);
+    const auto opened = [&] {
+        const std::scoped_lock lock(*mutex);
+        return log->opened;
+    };
+    QTRY_COMPARE(opened(), 2); // the old connection went away together with the bytes of A
+    QTRY_VERIFY(engine.store()->status().state == LinkState::Connected);
+    engine.send({.line = "B", .timeout = 2000ms});
+    QTRY_VERIFY(lastState(engine) == CommandState::Replied);
+    QCOMPARE(engine.store()->commands().back().reply, std::string("value of B"));
+}
+
+void TestCommands::stopEndsWaitingCommands() {
+    Device device;
+    Engine engine;
+    engine.start(device.settings(), weather(), {});
+    QVERIFY(device.connected());
+    QTRY_VERIFY(engine.store()->status().state == LinkState::Connected);
+    engine.send({.line = "PING", .timeout = 30'000ms});
+    engine.send({.line = "NEXT"});
+    QTRY_COMPARE(engine.store()->commands().size(), 2U);
+    QTRY_VERIFY(engine.store()->commands().front().state == CommandState::Waiting);
+    engine.stop();
+    for (const CommandRecord& record : engine.store()->commands()) {
+        QVERIFY(record.state == CommandState::Failed);
+        QCOMPARE(record.detail.english(), std::string("The session was stopped"));
+    }
+    QTest::qWait(100); // the thread that ends does not change it any more
+    QCOMPARE(engine.store()->commands().front().detail.english(),
+             std::string("The session was stopped"));
 }
 
 QTEST_GUILESS_MAIN(TestCommands)

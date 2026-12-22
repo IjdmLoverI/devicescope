@@ -11,9 +11,9 @@ namespace {
 /// back inside by this part of the range.
 constexpr double kReturnPart = 0.02;
 
-LogEntry logEntry(Micros at, LogKind kind, ByteView bytes) {
-    const ByteView kept = bytes.first(std::min(bytes.size(), Decoder::kLogBytes));
-    return {at, kind, Bytes(kept.begin(), kept.end()), bytes.size()};
+LogEntry logEntry(Micros at, LogKind kind, ByteView bytes,
+                  BrokenReason reason = BrokenReason::Checksum) {
+    return {at, kind, reason, Bytes(bytes.begin(), bytes.end()), bytes.size()};
 }
 
 double returnMargin(const Field& field) {
@@ -55,9 +55,9 @@ public:
         }
     }
 
-    void onBroken(ByteView bytes, BrokenReason /*reason*/) override {
+    void onBroken(ByteView bytes, BrokenReason reason) override {
         ++m_decoder.m_counters.broken;
-        m_out.log.push_back(logEntry(m_at, LogKind::Broken, bytes));
+        m_out.log.push_back(logEntry(m_at, LogKind::Broken, bytes, reason));
     }
 
     void onLoose(ByteView bytes) override {

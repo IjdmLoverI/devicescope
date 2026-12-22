@@ -37,7 +37,7 @@ struct PreparedCommand {
 [[nodiscard]] std::variant<PreparedCommand, Message> prepareCommand(const Command& command,
                                                                     std::uint64_t id);
 
-/// Finds one answer among everything that is received.
+/// Recognises the answer to one command.
 ///
 /// An answer is a text line, a packet or other bytes that begin in the expected way. Packets with
 /// values do not count as "any answer": the device sends them on its own.
@@ -45,26 +45,40 @@ class ReplyMatcher {
 public:
     /// Bytes of an answer in hex may come in pieces; it is complete after this pause.
     static constexpr Micros kPause = std::chrono::milliseconds(40);
-    static constexpr std::size_t kLongest = 1024;
+    /// A longer answer is shown cut, with a mark.
+    static constexpr std::size_t kLongest = 16 * 1024;
 
     ReplyMatcher(Command::Encoding encoding, Bytes start);
 
-    /// Returns the answer when this entry completes it.
-    [[nodiscard]] std::optional<Bytes> offer(const LogEntry& entry);
+    // Each returns the answer when it is complete.
+
+    /// A whole line without its end.
+    [[nodiscard]] std::optional<Bytes> offerLine(ByteView line) const;
+    [[nodiscard]] std::optional<Bytes> offerPacket(ByteView packet);
+    /// Bytes outside of packets, as they come.
+    [[nodiscard]] std::optional<Bytes> offerRaw(ByteView bytes, Micros at);
     /// Call from time to time while nothing arrives.
     [[nodiscard]] std::optional<Bytes> idle(Micros now);
 
 private:
-    [[nodiscard]] std::optional<Bytes> offerText(ByteView bytes);
-    [[nodiscard]] std::optional<Bytes> offerRaw(const LogEntry& entry);
     [[nodiscard]] std::optional<Bytes> take();
 
     Command::Encoding m_encoding;
     Bytes m_start;
+    /// Raw bytes; with `m_found` they begin with the expected start.
     Bytes m_collected;
-    /// The collected raw bytes begin with the expected start.
     bool m_found = false;
     Micros m_lastAt{0};
+};
+
+/// Puts lines together from pieces of any size.
+class LineSplitter {
+public:
+    [[nodiscard]] std::vector<Bytes> feed(ByteView bytes);
+    void clear() { m_line.clear(); }
+
+private:
+    Bytes m_line;
 };
 
 enum class CommandState { Queued, Sending, Waiting, Replied, Sent, TimedOut, Failed };

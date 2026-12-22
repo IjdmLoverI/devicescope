@@ -32,6 +32,9 @@ public:
         virtual void transmit(std::uint64_t id, const Bytes& bytes) = 0;
         virtual void changed(const CommandRecord& record) = 0;
         virtual void lateReply(const std::string& commandName, const std::string& reply) = 0;
+        /// The bytes of a command are stuck in the connection and could still leave at any moment.
+        /// The owner must drop the connection, which throws them away, and call disconnected().
+        virtual void stuck() = 0;
     };
 
     explicit CommandQueue(Owner& owner) : m_owner(owner) {}
@@ -46,6 +49,8 @@ public:
     void disconnected(Micros now);
     /// False when received() has nothing to look for.
     [[nodiscard]] bool busy() const { return m_current || !m_late.empty() || !m_waiting.empty(); }
+    /// A command is on its way or waits for its answer; the device may be quiet for a good reason.
+    [[nodiscard]] bool expectsReply() const { return m_current.has_value(); }
 
 private:
     struct Item {
@@ -62,6 +67,8 @@ private:
         bool blocks;
     };
 
+    /// Gives something received to the one command that recognises it.
+    template <typename Offer> void deliver(Offer offer, Micros at);
     void next(Micros now);
     void finish(CommandState state, Message detail, Micros now);
     void fail(Item& item, const Message& reason);
@@ -71,6 +78,7 @@ private:
     std::deque<Item> m_waiting;
     std::optional<Item> m_current;
     std::optional<ReplyMatcher> m_matcher;
+    LineSplitter m_lines;
     Micros m_sentAt{0};
     std::deque<Late> m_late;
 };

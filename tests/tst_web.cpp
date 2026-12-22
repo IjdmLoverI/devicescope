@@ -79,6 +79,7 @@ private slots:
     void foreignPageCannotOpenSocket();
     void viewersHaveALimit();
     void slowViewerDoesNotHoldOthers();
+    void deadViewerDoesNotHoldTheExit();
     void portInUse();
     void stopsQuicklyWithViewers();
     void startsAgainAfterStop();
@@ -128,7 +129,7 @@ void TestWeb::givesThePage() {
     QVERIFY(page->get_header_value("Content-Security-Policy").starts_with("default-src 'none'"));
     QVERIFY(web.Get("/page.js")->body.find("WebSocket") != std::string::npos);
     QVERIFY(web.Get("/page.css")->body.find("prefers-color-scheme") != std::string::npos);
-    QCOMPARE(web.Get("/session")->body, std::string("{\"allowed\":true}"));
+    QCOMPARE(web.Get("/session")->body, std::string("{\"allowed\":true,\"full\":false}"));
     QCOMPARE(web.Get("/other")->status, 404);
 }
 
@@ -153,7 +154,7 @@ void TestWeb::networkNeedsTheCode() {
     DS_NETWORK_TEST()
     QVERIFY(m_server->start({.port = 0, .localNetwork = true, .accessCode = "ABCD2345"}).empty());
     httplib::Client web = client();
-    QCOMPARE(web.Get("/session")->body, std::string("{\"allowed\":false}"));
+    QCOMPARE(web.Get("/session")->body, std::string("{\"allowed\":false,\"full\":false}"));
     httplib::ws::WebSocketClient stranger(socketUrl());
     const auto refused = stranger.connect();
     QVERIFY(!refused);
@@ -306,12 +307,30 @@ void TestWeb::viewersHaveALimit() {
     QTRY_COMPARE(m_server->viewers(), WebServer::kMostViewers);
     httplib::ws::WebSocketClient extra(socketUrl());
     QCOMPARE(extra.connect().status(), 503);
-    QCOMPARE(client().Get("/")->status, 200); // the page itself still opens
+    QCOMPARE(client().Get("/")->status, 200); // the page itself still opens and knows why
+    QCOMPARE(client().Get("/session")->body, std::string("{\"allowed\":true,\"full\":true}"));
     viewers.pop_back();
     QTRY_VERIFY(m_server->viewers() < WebServer::kMostViewers);
     httplib::ws::WebSocketClient next(socketUrl());
     QVERIFY(next.connect());
 }
+
+namespace {
+
+/// Opens the socket like a browser and then does nothing: does not read, does not answer.
+bool openDeadViewer(QTcpSocket& socket, int port) {
+    socket.setReadBufferSize(1);
+    socket.connectToHost(QHostAddress::LocalHost, static_cast<quint16>(port));
+    if (!socket.waitForConnected()) {
+        return false;
+    }
+    socket.write("GET /ws HTTP/1.1\r\nHost: 127.0.0.1:" + QByteArray::number(port) +
+                 "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
+                 "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
+    return socket.waitForBytesWritten();
+}
+
+} // namespace
 
 void TestWeb::slowViewerDoesNotHoldOthers() {
     // Long names make every message large, so the buffers of a viewer that does not read fill up.
@@ -321,28 +340,41 @@ void TestWeb::slowViewerDoesNotHoldOthers() {
     }
     m_current->set(filledStore(format));
     QVERIFY(m_server->start({.port = 0}).empty());
-
     QTcpSocket slow;
-    slow.setReadBufferSize(1);
-    slow.connectToHost(QHostAddress::LocalHost, static_cast<quint16>(m_server->port()));
-    QVERIFY(slow.waitForConnected());
-    slow.write("GET /ws HTTP/1.1\r\nHost: 127.0.0.1:" + QByteArray::number(m_server->port()) +
-               "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n"
-               "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n");
-    QVERIFY(slow.waitForBytesWritten());
+    QVERIFY(openDeadViewer(slow, m_server->port()));
     QTRY_COMPARE(m_server->viewers(), 1);
 
     httplib::ws::WebSocketClient good(socketUrl());
     QVERIFY(good.connect());
-    QElapsedTimer timer;
-    timer.start();
+    QTRY_COMPARE(m_server->viewers(), 2);
+    // The good one reads all the time and never waits long; meanwhile the slow one is dropped.
+    QElapsedTimer all;
+    all.start();
+    qint64 longest = 0;
     std::string message;
-    for (int i = 0; i < 6; ++i) {
+    while (m_server->viewers() == 2 && all.elapsed() < 30'000) {
+        QElapsedTimer one;
+        one.start();
+        QVERIFY(good.read(message) == httplib::ws::Text);
+        longest = std::max(longest, one.elapsed());
+    }
+    QCOMPARE(m_server->viewers(), 1);
+    QVERIFY2(longest < 2000, qPrintable(QString::number(longest)));
+    for (int i = 0; i < 3; ++i) { // and it is the good one that has stayed
         QVERIFY(good.read(message) == httplib::ws::Text);
     }
-    QVERIFY2(timer.elapsed() < 5000, qPrintable(QString::number(timer.elapsed())));
-    // The slow one is dropped after the write timeout and frees its place.
-    QTRY_COMPARE_WITH_TIMEOUT(m_server->viewers(), 1, 30'000);
+    QVERIFY(good.is_open());
+}
+
+void TestWeb::deadViewerDoesNotHoldTheExit() {
+    QVERIFY(m_server->start({.port = 0}).empty());
+    QTcpSocket asleep; // a phone in a pocket: the connection is there, but nobody answers
+    QVERIFY(openDeadViewer(asleep, m_server->port()));
+    QTRY_COMPARE(m_server->viewers(), 1);
+    QElapsedTimer timer;
+    timer.start();
+    m_server.reset();
+    QVERIFY2(timer.elapsed() < 3500, qPrintable(QString::number(timer.elapsed())));
 }
 
 void TestWeb::portInUse() {

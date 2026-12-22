@@ -9,8 +9,13 @@ namespace ds {
 struct ExportResult {
     bool ok = false;
     bool cancelled = false;
+    /// The recording is damaged: the file holds only the packets before the damage. Its name says
+    /// so too, see `file`.
+    bool partial = false;
     /// Packets written.
     qint64 rows = 0;
+    /// The file that was made. A partial one is called "name (partial).csv".
+    QString file;
     /// In English; empty when `ok` or `cancelled`.
     QString error;
 };

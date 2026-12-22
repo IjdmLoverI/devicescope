@@ -57,8 +57,11 @@ void LiveStore::apply(const DecodedBatch& batch, const Counters& counters) {
     // Entries that would leave at once are only counted.
     const std::size_t skip = batch.log.size() > kLogEntries ? batch.log.size() - kLogEntries : 0;
     m_logCount += batch.log.size();
-    m_log.insert(m_log.end(), batch.log.begin() + static_cast<std::ptrdiff_t>(skip),
-                 batch.log.end());
+    for (const LogEntry& entry : std::span(batch.log).subspan(skip)) {
+        const ByteView kept = ByteView(entry.bytes).first(std::min(entry.bytes.size(), kLogBytes));
+        m_log.push_back(
+            {entry.at, entry.kind, entry.reason, Bytes(kept.begin(), kept.end()), entry.fullSize});
+    }
     while (m_log.size() > kLogEntries) {
         m_log.pop_front();
     }
@@ -75,6 +78,9 @@ void LiveStore::addEvent(Event event) {
 
 void LiveStore::setCommand(const CommandRecord& record) {
     const std::scoped_lock lock(m_mutex);
+    if (m_commandsClosed) {
+        return;
+    }
     const auto found = std::ranges::find(m_commands, record.id, &CommandRecord::id);
     if (found != m_commands.end()) {
         *found = record;
@@ -83,6 +89,18 @@ void LiveStore::setCommand(const CommandRecord& record) {
     m_commands.push_back(record);
     if (m_commands.size() > kCommands) {
         m_commands.pop_front();
+    }
+}
+
+void LiveStore::closeCommands(const Message& reason) {
+    const std::scoped_lock lock(m_mutex);
+    m_commandsClosed = true;
+    for (CommandRecord& record : m_commands) {
+        if (record.state == CommandState::Queued || record.state == CommandState::Sending ||
+            record.state == CommandState::Waiting) {
+            record.state = CommandState::Failed;
+            record.detail = reason;
+        }
     }
 }
 

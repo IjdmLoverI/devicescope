@@ -261,7 +261,15 @@ QVariant LogModel::data(const QModelIndex& index, int role) const {
             case LogKind::Packet:
                 return tr("← packet");
             case LogKind::Broken:
-                return tr("← broken");
+                switch (row.entry.reason) {
+                case BrokenReason::Checksum:
+                    return tr("← bad checksum");
+                case BrokenReason::Length:
+                    return tr("← bad length");
+                case BrokenReason::Incomplete:
+                    return tr("← cut packet");
+                }
+                return {};
             case LogKind::Loose:
                 return tr("← other");
             case LogKind::Sent:

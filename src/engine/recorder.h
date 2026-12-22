@@ -42,6 +42,8 @@ public:
     void add(Micros at, RecordKind kind, const QByteArray& bytes);
     void addEvent(const Event& event);
     void finish();
+    /// Saves what is waiting and returns when it is on the disk or the recording has failed.
+    void waitUntilSaved();
     [[nodiscard]] RecorderStatus status() const;
     /// False when nothing more will be written.
     [[nodiscard]] bool active() const;
@@ -66,13 +68,16 @@ private:
     mutable std::mutex m_mutex;
     std::condition_variable m_wake;
     std::vector<Item> m_queue;
+    /// What waits in the queue and what is being written now; both take memory.
     qint64 m_queuedBytes = 0;
+    qint64 m_writingBytes = 0;
     /// Bytes thrown away since the last good one.
     qint64 m_missing = 0;
     Micros m_lastAt{0};
     bool m_finish = false;
     RecorderStatus m_status;
 
+    std::mutex m_joinMutex;
     std::thread m_thread; // the last member: it uses all the others
 };
 

@@ -168,8 +168,12 @@ void TestLive::longEntriesAreCut() {
     DecodedBatch batch;
     decoder.feed(1s, Bytes(10'000, 0x11), batch);
     QCOMPARE(batch.log.size(), 1U);
-    QCOMPARE(batch.log[0].bytes.size(), Decoder::kLogBytes);
-    QCOMPARE(batch.log[0].fullSize, 10'000U);
+    QCOMPARE(batch.log[0].bytes.size(), 10'000U); // whoever looks for an answer needs all of it
+    LiveStore store(testFormat(), 0);
+    store.apply(batch, decoder.counters());
+    const auto shown = store.logAfter(0, 10);
+    QCOMPARE(shown[0].entry.bytes.size(), LiveStore::kLogBytes);
+    QCOMPARE(shown[0].entry.fullSize, 10'000U);
 }
 
 void TestLive::historyKeepsMemoryLimit() {
@@ -230,7 +234,7 @@ void TestLive::storeNumbersLogEntries() {
     LiveStore store(testFormat(), 0);
     DecodedBatch batch;
     for (int i = 0; i < 5; ++i) {
-        batch.log.push_back({Micros(i), LogKind::Loose, Bytes{1}, 1});
+        batch.log.push_back({Micros(i), LogKind::Loose, BrokenReason::Checksum, Bytes{1}, 1});
     }
     store.apply(batch, {});
     store.apply(batch, {});

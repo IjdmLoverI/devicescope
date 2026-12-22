@@ -45,7 +45,8 @@ signals:
     void recordedTime(ds::Micros at);
     void recordedSent(const QByteArray& bytes);
     void recordedRestart();
-    void ended();
+    /// The end of the recording, or the reason why it cannot be played further.
+    void ended(const ds::Message& reason);
 
 protected:
     using QObject::QObject;

@@ -43,6 +43,14 @@
         <source>A late answer to &quot;%1&quot; was not used: %2</source>
         <translation>Запізнілу відповідь на «%1» не використано: %2</translation>
     </message>
+    <message>
+        <source>The system did not take the bytes in time, so the connection was dropped</source>
+        <translation>Система не прийняла байти вчасно, тому з'єднання розірвано</translation>
+    </message>
+    <message>
+        <source>The session was stopped</source>
+        <translation>Сеанс зупинено</translation>
+    </message>
 </context>
 <context>
     <name>FormatError</name>
@@ -183,6 +191,14 @@
     <message>
         <source>The simulator dropped the connection</source>
         <translation>Симулятор розірвав з'єднання</translation>
+    </message>
+    <message>
+        <source>The system does not take the bytes</source>
+        <translation>Система не приймає байти</translation>
+    </message>
+    <message>
+        <source>The recording is damaged, the rest was not played: %1</source>
+        <translation>Запис пошкоджено, решту не відтворено: %1</translation>
     </message>
 </context>
 <context>
@@ -531,6 +547,18 @@
     <message>
         <source>Data</source>
         <translation>Дані</translation>
+    </message>
+    <message>
+        <source>← bad checksum</source>
+        <translation>← хибна сума</translation>
+    </message>
+    <message>
+        <source>← bad length</source>
+        <translation>← хибна довжина</translation>
+    </message>
+    <message>
+        <source>← cut packet</source>
+        <translation>← обрізаний</translation>
     </message>
 </context>
 <context>
@@ -933,6 +961,14 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
     <message>
         <source>The export failed: %1</source>
         <translation>Експорт не вдався: %1</translation>
+    </message>
+    <message numerus="yes">
+        <source>The recording is damaged. Only the first %n packet(s) were saved to %1. Reason: %2</source>
+        <translation>
+            <numerusform>Запис пошкоджено. Збережено лише перший %n пакет до %1. Причина: %2</numerusform>
+            <numerusform>Запис пошкоджено. Збережено лише перші %n пакети до %1. Причина: %2</numerusform>
+            <numerusform>Запис пошкоджено. Збережено лише перші %n пакетів до %1. Причина: %2</numerusform>
+        </translation>
     </message>
 </context>
 <context>

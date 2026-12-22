@@ -31,6 +31,7 @@ private:
     void transmit(std::uint64_t id, const Bytes& bytes) override;
     void changed(const CommandRecord& record) override;
     void lateReply(const std::string& commandName, const std::string& reply) override;
+    void stuck() override;
 
     void onState(LinkState state, const Message& detail, int attempt,
                  std::chrono::milliseconds untilRetry);

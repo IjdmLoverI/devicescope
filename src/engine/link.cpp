@@ -54,9 +54,9 @@ void Link::connectNow() {
     connect(source, &Source::recordedTime, this, &Link::recordedTime);
     connect(source, &Source::recordedSent, this, &Link::recordedSent);
     connect(source, &Source::recordedRestart, this, &Link::interrupted);
-    connect(source, &Source::ended, this, [this] {
+    connect(source, &Source::ended, this, [this](Message reason) { // a copy, see retryLater()
         drop();
-        setState(LinkState::Ended);
+        setState(LinkState::Ended, reason);
     });
     setState(LinkState::Connecting);
     m_connectTimer.start();
@@ -109,7 +109,23 @@ void Link::onReceived(const QByteArray& bytes) {
     emit received(bytes);
 }
 
+void Link::reconnect(const Message& reason) {
+    if (m_source) {
+        retryLater(reason);
+    }
+}
+
+void Link::setPatient(bool on) {
+    if (m_patient && !on) {
+        m_lastData = Clock::now();
+    }
+    m_patient = on;
+}
+
 void Link::checkSilence() {
+    if (m_patient) {
+        return;
+    }
     if (m_state != LinkState::Connected || Clock::now() - m_lastData < m_policy.silenceLimit) {
         return;
     }

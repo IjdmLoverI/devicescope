@@ -25,6 +25,7 @@ private:
     bool writeBytes(const QByteArray& bytes) override;
     void step();
     [[nodiscard]] bool loadMore();
+    void finish(const Message& reason);
     void play(const Record& record);
 
     ReplaySettings m_settings;
@@ -33,6 +34,8 @@ private:
     std::deque<Record> m_ahead;
     qint64 m_lastId = 0;
     bool m_allLoaded = false;
+    /// The file could not be read further.
+    bool m_damaged = false;
     bool m_playing = false;
     Clock::time_point m_last;
     Micros m_position{0};

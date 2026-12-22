@@ -68,6 +68,14 @@ public:
         return m_ok;
     }
     QSqlQuery& query() { return m_query; }
+    /// False at the end of the rows and also after an error: ask failed().
+    bool next() {
+        const bool more = m_query.next();
+        m_ok = more || !m_query.lastError().isValid();
+        keepError();
+        return more;
+    }
+    [[nodiscard]] bool failed() const { return !m_ok; }
 
 private:
     void keepError() {
@@ -135,56 +143,62 @@ bool Database::open() {
     return run(QStringLiteral("PRAGMA user_version=%1").arg(kSchemaVersion)) && commit();
 }
 
-std::vector<SessionInfo> Database::sessions() {
+std::optional<std::vector<SessionInfo>> Database::sessions() {
     std::vector<SessionInfo> result;
     Statement read(*this,
                    QString::fromLatin1(kSessionColumns) + QStringLiteral("ORDER BY id DESC"));
-    if (read.run()) {
-        while (read.query().next()) {
-            result.push_back(sessionFrom(read.query()));
-        }
+    if (!read.run()) {
+        return std::nullopt;
     }
-    return result;
+    while (read.next()) {
+        result.push_back(sessionFrom(read.query()));
+    }
+    return read.failed() ? std::nullopt : std::optional(std::move(result));
 }
 
 std::optional<SessionInfo> Database::session(qint64 id) {
     Statement read(*this, QString::fromLatin1(kSessionColumns) + QStringLiteral("WHERE id = ?"));
-    if (!read.bind(id).run() || !read.query().next()) {
+    if (!read.bind(id).run() || !read.next()) {
+        if (!read.failed()) {
+            m_error = QStringLiteral("The recorded session was not found");
+        }
         return std::nullopt;
     }
     return sessionFrom(read.query());
 }
 
-std::vector<Record> Database::records(qint64 session, qint64 after, int limit) {
-    std::vector<Record> result;
+bool Database::records(qint64 session, qint64 after, int limit, std::vector<Record>& page) {
+    page.clear();
     Statement read(*this, "SELECT id, at_us, kind, data FROM records"
                           " WHERE session = ? AND id > ? ORDER BY id LIMIT ?");
-    if (read.bind(session).bind(after).bind(limit).run()) {
-        while (read.query().next()) {
-            const QSqlQuery& row = read.query();
-            result.push_back({.id = row.value(0).toLongLong(),
-                              .at = Micros(row.value(1).toLongLong()),
-                              .kind = static_cast<RecordKind>(row.value(2).toInt()),
-                              .bytes = row.value(3).toByteArray()});
-        }
+    if (!read.bind(session).bind(after).bind(limit).run()) {
+        return false;
     }
-    return result;
+    while (read.next()) {
+        const QSqlQuery& row = read.query();
+        page.push_back({.id = row.value(0).toLongLong(),
+                        .at = Micros(row.value(1).toLongLong()),
+                        .kind = static_cast<RecordKind>(row.value(2).toInt()),
+                        .bytes = row.value(3).toByteArray()});
+    }
+    return !read.failed();
 }
 
-std::vector<StoredEvent> Database::events(qint64 session) {
+std::optional<std::vector<StoredEvent>> Database::events(qint64 session) {
     std::vector<StoredEvent> result;
     Statement read(*this, "SELECT at_us, wall_ms, kind, text FROM events"
                           " WHERE session = ? ORDER BY id");
-    if (read.bind(session).run()) {
-        while (read.query().next()) {
-            const QSqlQuery& row = read.query();
-            result.push_back({.at = Micros(row.value(0).toLongLong()),
-                              .wallMs = row.value(1).toLongLong(),
-                              .kind = row.value(2).toString(),
-                              .text = row.value(3).toString()});
-        }
+    if (!read.bind(session).run()) {
+        return std::nullopt;
     }
-    return result;
+    while (read.next()) {
+        const QSqlQuery& row = read.query();
+        result.push_back({.at = Micros(row.value(0).toLongLong()),
+                          .wallMs = row.value(1).toLongLong(),
+                          .kind = row.value(2).toString(),
+                          .text = row.value(3).toString()});
+    }
+    return read.failed() ? std::nullopt : std::optional(std::move(result));
 }
 
 bool Database::begin() {

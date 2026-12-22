@@ -26,8 +26,10 @@ enum class LogKind { Packet, Broken, Loose, Sent };
 struct LogEntry {
     Micros at{0};
     LogKind kind = LogKind::Packet;
-    /// Only the first bytes of a very long entry are kept.
+    /// Why a packet is broken.
+    BrokenReason reason = BrokenReason::Checksum;
     Bytes bytes;
+    /// Larger than `bytes` when the entry was cut for the screen, see LiveStore.
     std::size_t fullSize = 0;
 };
 
@@ -57,7 +59,6 @@ class Decoder {
 public:
     /// After this much silence the parser stops waiting for the rest of a packet.
     static constexpr Micros kQuiet = std::chrono::milliseconds(250);
-    static constexpr std::size_t kLogBytes = 256;
 
     explicit Decoder(const PacketFormat& format);
 

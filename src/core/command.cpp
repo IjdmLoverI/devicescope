@@ -86,52 +86,38 @@ std::optional<Bytes> ReplyMatcher::take() {
     return std::exchange(m_collected, {});
 }
 
-std::optional<Bytes> ReplyMatcher::offer(const LogEntry& entry) {
-    if (entry.kind == LogKind::Sent) {
+std::optional<Bytes> ReplyMatcher::offerLine(ByteView line) const {
+    if (m_encoding != Command::Encoding::Text) {
         return std::nullopt;
     }
-    if (entry.kind == LogKind::Packet) {
-        if (m_found) {
-            return take(); // the packet ends the answer before it
-        }
-        if (!m_start.empty() && startsWith(entry.bytes, m_start)) {
-            return entry.bytes;
-        }
-        return std::nullopt;
+    if (lineStartsWith(line, m_start)) {
+        return Bytes(line.begin(), line.end());
     }
-    return m_encoding == Command::Encoding::Text ? offerText(entry.bytes) : offerRaw(entry);
-}
-
-std::optional<Bytes> ReplyMatcher::offerText(ByteView bytes) {
-    for (const std::uint8_t byte : bytes) {
-        if (byte != '\r' && byte != '\n') {
-            if (m_collected.size() < kLongest) {
-                m_collected.push_back(byte);
-            }
-            continue;
-        }
-        Bytes line = std::exchange(m_collected, {});
-        if (line.empty()) {
-            continue;
-        }
-        if (lineStartsWith(line, m_start)) {
-            return line;
-        }
-        // Noise on the line may stick to the beginning of a good answer.
-        if (!m_start.empty()) {
-            const auto found = std::ranges::search(line, m_start).begin();
-            Bytes rest(found, line.end());
-            if (!rest.empty() && lineStartsWith(rest, m_start)) {
-                return rest;
-            }
-        }
+    // Noise on the line may stick to the beginning of a good answer.
+    const auto found = std::ranges::search(line, m_start).begin();
+    Bytes rest(found, line.end());
+    if (!rest.empty() && lineStartsWith(rest, m_start)) {
+        return rest;
     }
     return std::nullopt;
 }
 
-std::optional<Bytes> ReplyMatcher::offerRaw(const LogEntry& entry) {
-    m_lastAt = entry.at;
-    m_collected.insert(m_collected.end(), entry.bytes.begin(), entry.bytes.end());
+std::optional<Bytes> ReplyMatcher::offerPacket(ByteView packet) {
+    if (m_found) {
+        return take(); // the packet ends the answer before it
+    }
+    if (!m_start.empty() && startsWith(packet, m_start)) {
+        return Bytes(packet.begin(), packet.end());
+    }
+    return std::nullopt;
+}
+
+std::optional<Bytes> ReplyMatcher::offerRaw(ByteView bytes, Micros at) {
+    if (m_encoding != Command::Encoding::Hex) {
+        return std::nullopt;
+    }
+    m_lastAt = at;
+    m_collected.insert(m_collected.end(), bytes.begin(), bytes.end());
     if (!m_found) {
         const auto found = std::ranges::search(m_collected, m_start).begin();
         if (found == m_collected.end()) {
@@ -149,6 +135,20 @@ std::optional<Bytes> ReplyMatcher::offerRaw(const LogEntry& entry) {
 
 std::optional<Bytes> ReplyMatcher::idle(Micros now) {
     return m_found && now - m_lastAt >= kPause ? take() : std::nullopt;
+}
+
+std::vector<Bytes> LineSplitter::feed(ByteView bytes) {
+    std::vector<Bytes> lines;
+    for (const std::uint8_t byte : bytes) {
+        if (byte == '\r' || byte == '\n') {
+            if (!m_line.empty()) {
+                lines.push_back(std::exchange(m_line, {}));
+            }
+        } else if (m_line.size() < ReplyMatcher::kLongest) {
+            m_line.push_back(byte);
+        }
+    }
+    return lines;
 }
 
 } // namespace ds

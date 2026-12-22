@@ -30,6 +30,11 @@ public:
     void start();
     void stop();
     void send(quint64 id, const QByteArray& bytes);
+    /// Drops the connection, with everything that has not left yet, and connects again.
+    void reconnect(const Message& reason);
+    /// While something is on its way to the device or an answer is expected, silence is normal.
+    /// The limit starts anew when it is over.
+    void setPatient(bool on);
 
 signals:
     void stateChanged(ds::LinkState state, const ds::Message& detail, int attempt,
@@ -64,6 +69,7 @@ private:
     QTimer m_retryTimer{this};
     QTimer m_silenceTimer{this};
     Clock::time_point m_lastData;
+    bool m_patient = false;
     LinkState m_state = LinkState::Stopped;
 };
 

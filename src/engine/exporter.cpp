@@ -9,6 +9,8 @@
 
 #include <xlsxwriter.h>
 
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <filesystem>
 #include <memory>
@@ -21,8 +23,27 @@ constexpr int kPage = 500;
 
 struct Column {
     QString title;
-    int decimals = 0;
+    const Field* field = nullptr;
 };
+
+/// The whole value, not the digits that the screen shows: rounding belongs to the reader.
+QByteArray exactNumber(const Field& field, double value) {
+    std::array<char, 64> buffer{};
+    char* const end = buffer.data() + buffer.size();
+    std::to_chars_result result{};
+    const bool plain = field.scale == 1.0 && field.offset == 0.0;
+    if (plain && field.type == FieldType::F32) {
+        result = std::to_chars(buffer.data(), end, static_cast<float>(value));
+    } else if (plain) {
+        result = field.type == FieldType::F64
+                     ? std::to_chars(buffer.data(), end, value)
+                     : std::to_chars(buffer.data(), end, value, std::chars_format::fixed, 0);
+    } else {
+        // 2976 * 0.01 is 29.760000000000002 in binary; 15 digits give the 29.76 that was meant.
+        result = std::to_chars(buffer.data(), end, value, std::chars_format::general, 15);
+    }
+    return {buffer.data(), static_cast<qsizetype>(result.ptr - buffer.data())};
+}
 
 /// One kind of a file. Every function returns false on an error.
 class TableWriter {
@@ -36,8 +57,9 @@ public:
 
     virtual bool begin(const std::vector<Column>& columns) = 0;
     virtual bool addRow(qint64 wallMs, double seconds, std::span<const double> values) = 0;
+    /// `damage` says why the rest of the recording is missing; empty when nothing is.
     virtual bool finish(const SessionInfo& info, const Counters& counters,
-                        const std::vector<StoredEvent>& events) = 0;
+                        const std::vector<StoredEvent>& events, const QString& damage) = 0;
     [[nodiscard]] virtual QString error() const = 0;
 };
 
@@ -66,14 +88,14 @@ public:
         for (std::size_t i = 0; i < values.size(); ++i) {
             line += ',';
             if (std::isfinite(values[i])) {
-                line += QByteArray::number(values[i], 'f', m_columns[i].decimals);
+                line += exactNumber(*m_columns[i].field, values[i]);
             }
         }
         return write(line);
     }
 
     bool finish(const SessionInfo& /*info*/, const Counters& /*counters*/,
-                const std::vector<StoredEvent>& /*events*/) override {
+                const std::vector<StoredEvent>& /*events*/, const QString& /*damage*/) override {
         const bool ok = m_file.flush();
         m_file.close();
         return ok;
@@ -82,8 +104,14 @@ public:
     [[nodiscard]] QString error() const override { return m_file.errorString(); }
 
 private:
+    /// Names come from a description file that people pass around. A spreadsheet takes a text that
+    /// begins like a formula for a formula, so it gets an apostrophe.
     static QByteArray quoted(QByteArray text) {
-        if (text.contains(',') || text.contains('"') || text.contains('\n')) {
+        if (!text.isEmpty() && QByteArray("=+-@\t\r").contains(text.front())) {
+            text.prepend('\'');
+        }
+        if (text.contains(',') || text.contains('"') || text.contains('\n') ||
+            text.contains('\r')) {
             text.replace('"', "\"\"");
             return '"' + text + '"';
         }
@@ -117,8 +145,9 @@ public:
         format_set_num_format(m_time, "yyyy-mm-dd hh:mm:ss.000");
         for (const Column& column : columns) {
             lxw_format* const format = workbook_add_format(m_workbook.get());
-            const std::string zeros(static_cast<std::size_t>(column.decimals), '0');
-            format_set_num_format(format, column.decimals > 0 ? ("0." + zeros).c_str() : "0");
+            const std::string zeros(static_cast<std::size_t>(column.field->decimals), '0');
+            format_set_num_format(format,
+                                  column.field->decimals > 0 ? ("0." + zeros).c_str() : "0");
             m_formats.push_back(format);
         }
         return addDataSheet();
@@ -141,9 +170,9 @@ public:
     }
 
     bool finish(const SessionInfo& info, const Counters& counters,
-                const std::vector<StoredEvent>& events) override {
+                const std::vector<StoredEvent>& events, const QString& damage) override {
         addEvents(events);
-        addSummary(info, counters);
+        addSummary(info, counters, damage);
         keep(workbook_close(m_workbook.release()));
         return m_error == LXW_NO_ERROR;
     }
@@ -211,7 +240,7 @@ private:
         }
     }
 
-    void addSummary(const SessionInfo& info, const Counters& counters) {
+    void addSummary(const SessionInfo& info, const Counters& counters, const QString& damage) {
         lxw_worksheet* const sheet = workbook_add_worksheet(m_workbook.get(), "Session");
         worksheet_set_column(sheet, 0, 1, 32, nullptr);
         lxw_row_t row = 0;
@@ -234,6 +263,11 @@ private:
         number("Lost packets", counters.lost);
         text("Recording finished",
              info.closed ? QStringLiteral("yes") : QStringLiteral("no, it was interrupted"));
+        if (!damage.isEmpty()) {
+            text("Partial export", QStringLiteral("The recording is damaged, the data after this "
+                                                  "place is missing: ") +
+                                       damage);
+        }
     }
 
     std::unique_ptr<lxw_workbook, Closer> m_workbook;
@@ -260,20 +294,25 @@ public:
             if (!field.unit.empty()) {
                 title += QStringLiteral(", ") + QString::fromStdString(field.unit);
             }
-            columns.push_back({title, field.decimals});
+            columns.push_back({title, &field});
         }
         ExportResult result;
         bool ok = writer.begin(columns);
         qint64 lastId = 0;
+        QString damage;
+        std::vector<Record> page;
         for (bool more = true; ok && more;) {
-            const std::vector<Record> page = m_database.records(m_info.id, lastId, kPage);
-            more = page.size() == static_cast<std::size_t>(kPage);
+            if (!m_database.records(m_info.id, lastId, kPage, page)) {
+                damage = m_database.error();
+            }
+            more = damage.isEmpty() && page.size() == static_cast<std::size_t>(kPage);
             for (const Record& record : page) {
                 decode(record);
                 lastId = record.id;
             }
-            if (!more) {
-                m_decoder.restart(m_info.length, m_batch); // what is still waiting
+            if (!more) { // what is still waiting in the parser
+                m_decoder.restart(damage.isEmpty() || page.empty() ? m_info.length : page.back().at,
+                                  m_batch);
             }
             ok = writeRows(writer, result.rows);
             if (ok && !page.empty() && m_info.length.count() > 0 &&
@@ -283,10 +322,15 @@ public:
                 return result;
             }
         }
-        result.ok = ok && writer.finish(m_info, m_decoder.counters(), m_database.events(m_info.id));
-        if (!result.ok) {
-            result.error = writer.error();
+        const std::optional<std::vector<StoredEvent>> events = m_database.events(m_info.id);
+        if (!events && damage.isEmpty()) {
+            damage = m_database.error();
         }
+        ok = ok && writer.finish(m_info, m_decoder.counters(),
+                                 events.value_or(std::vector<StoredEvent>{}), damage);
+        result.ok = ok && damage.isEmpty();
+        result.partial = ok && !damage.isEmpty();
+        result.error = ok ? damage : writer.error();
         return result;
     }
 
@@ -327,6 +371,12 @@ private:
     DecodedBatch m_batch;
 };
 
+/// "a/b.csv" -> "a/b (partial).csv"
+QString partialName(const QString& target) {
+    const qsizetype dot = target.lastIndexOf(QLatin1Char('.'));
+    return target.left(dot) + QStringLiteral(" (partial)") + target.mid(dot);
+}
+
 ExportResult failure(const QString& error) {
     ExportResult result;
     result.error = error;
@@ -343,7 +393,7 @@ ExportResult exportSession(const QString& databaseFile, qint64 session, const QS
     }
     const std::optional<SessionInfo> info = database.session(session);
     if (!info) {
-        return failure(QStringLiteral("The recorded session was not found"));
+        return failure(database.error());
     }
     const FormatResult format = parsePacketFormat(info->formatJson.toStdString());
     if (const auto* error = std::get_if<FormatError>(&format)) {
@@ -362,16 +412,19 @@ ExportResult exportSession(const QString& databaseFile, qint64 session, const QS
         result = Export(database, *info, std::get<PacketFormat>(format))
                      .run(*writer, ukrainianLabels, progress);
     }
-    if (result.ok) {
+    if (result.ok || result.partial) {
+        result.file = result.partial ? partialName(target) : target;
         std::error_code error;
         std::filesystem::rename(QFileInfo(part).filesystemFilePath(),
-                                QFileInfo(target).filesystemFilePath(), error);
+                                QFileInfo(result.file).filesystemFilePath(), error);
         if (error) {
             result.ok = false;
+            result.partial = false;
+            result.file.clear();
             result.error = QString::fromLocal8Bit(error.message());
         }
     }
-    if (!result.ok) {
+    if (!result.ok && !result.partial) {
         QFile::remove(part);
     }
     return result;

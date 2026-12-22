@@ -57,6 +57,7 @@ void Worker::stop() {
 void Worker::send(const Command& command, quint64 id) {
     const Micros at = now();
     m_commands.add(command, id, m_store->wallMsAt(at), at);
+    m_link.setPatient(m_commands.expectsReply());
 }
 
 void Worker::transmit(std::uint64_t id, const Bytes& bytes) {
@@ -76,6 +77,10 @@ void Worker::lateReply(const std::string& commandName, const std::string& reply)
              Message(QT_TRANSLATE_NOOP("Command", "A late answer to \"%1\" was not used: %2"),
                      {commandName, reply}),
              now());
+}
+
+void Worker::stuck() {
+    m_link.reconnect(Message(QT_TRANSLATE_NOOP("Link", "The system does not take the bytes")));
 }
 
 void Worker::setRecorder(std::shared_ptr<Recorder> recorder) {
@@ -149,6 +154,7 @@ void Worker::onIdle() {
         m_decoder.idle(now(), m_batch);
         publish();
         m_commands.tick(now());
+        m_link.setPatient(m_commands.expectsReply());
     }
     if (m_recorder && !m_recorder->active()) {
         const RecorderStatus status = m_recorder->status();
@@ -218,7 +224,12 @@ Engine::Engine(QObject* parent) : QObject(parent) {}
 
 Engine::~Engine() {
     stop();
-    m_recorder.reset(); // waits until everything is on the disk
+    if (m_recorder) {
+        // Not only reset(): a thread that hangs in a driver may hold the recorder too, and then
+        // nobody would wait for the last portion.
+        m_recorder->waitUntilSaved();
+        m_recorder.reset();
+    }
     const QDeadlineTimer deadline(kExitPatience);
     for (std::unique_ptr<QThread>& thread : m_threads) {
         if (!thread->wait(deadline)) {
@@ -272,6 +283,7 @@ void Engine::stop() {
     stopRecording();
     m_worker->cancel();
     m_store->setState(LinkState::Stopped);
+    m_store->closeCommands(Message(QT_TRANSLATE_NOOP("Command", "The session was stopped")));
     // Not by an event that quits from inside: Qt still touches the event loop of the thread for a
     // moment after posting, and the loop could already be gone. The thread sanitizer found this.
     m_threads.back()->quit();
