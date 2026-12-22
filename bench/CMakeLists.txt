@@ -1,0 +1,5 @@
+add_executable(devicescope_bench bench.cpp)
+target_link_libraries(devicescope_bench PRIVATE ds_gui ds_warnings)
+if(WIN32)
+    target_link_libraries(devicescope_bench PRIVATE psapi)
+endif()

@@ -56,6 +56,7 @@ public:
 protected:
     void changeEvent(QEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     void buildMenus();
@@ -75,6 +76,7 @@ private:
     void showRecording();
     void updateButtons();
     void updateGraphControls();
+    void fitValueColumns(bool mayShow);
     void showAbout();
 
     QString m_dataFolder;

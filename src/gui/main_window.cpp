@@ -323,6 +323,7 @@ void MainWindow::buildLayout() {
     m_columns->setStretchFactor(1, 1);
     m_columns->setSizes({400, 780});
     m_columns->setChildrenCollapsible(false);
+    connect(m_columns, &QSplitter::splitterMoved, this, [this] { fitValueColumns(true); });
 
     m_eventsView = makeTable(m_events, QStringLiteral("eventsView"));
     m_sessions = new SessionsPage(recordingsFile());
@@ -419,11 +420,11 @@ void MainWindow::setLanguage(const QString& code) {
                           (uk ? QStringLiteral("uk") : QStringLiteral("en")))) {
         QCoreApplication::installTranslator(&m_translator);
     }
-    if (uk &&
-        (m_qtTranslator.load(QStringLiteral("qtbase_uk"), QCoreApplication::applicationDirPath() +
-                                                              QStringLiteral("/translations")) ||
-         m_qtTranslator.load(QStringLiteral("qtbase_uk"),
-                             QLibraryInfo::path(QLibraryInfo::TranslationsPath)))) {
+    if (uk && (m_qtTranslator.load(QStringLiteral("qt_uk"), // its name in the Windows package
+                                   QCoreApplication::applicationDirPath() +
+                                       QStringLiteral("/translations")) ||
+               m_qtTranslator.load(QStringLiteral("qtbase_uk"),
+                                   QLibraryInfo::path(QLibraryInfo::TranslationsPath)))) {
         QCoreApplication::installTranslator(&m_qtTranslator);
     }
     for (QAction* const action : m_languages->actions()) {
@@ -449,6 +450,7 @@ void MainWindow::changeEvent(QEvent* event) {
             view->viewport()->update();
             view->horizontalHeader()->reset();
         }
+        fitValueColumns(true);
     }
     QMainWindow::changeEvent(event);
 }
@@ -518,6 +520,7 @@ void MainWindow::sessionStarted(bool replay) {
     m_values->setStore(m_store); // tells the graph which fields to draw
     m_center->setCurrentIndex(1);
     m_graph->setFocus();
+    fitValueColumns(true);
     refreshSlow();
 }
 
@@ -558,6 +561,7 @@ void MainWindow::refreshSlow() {
     showCounters(status);
     showRecording();
     m_values->refresh(status);
+    fitValueColumns(false);
     // While older rows are on the screen, the log stands still.
     const bool latest = atEnd(m_logView);
     if (latest) {
@@ -696,6 +700,35 @@ void MainWindow::updateButtons() {
     m_recordButton->setChecked(active);
     m_recordAction->setChecked(active);
     m_recordButton->setText(active ? tr("Stop recording") : tr("Record"));
+}
+
+/// When the table is narrow, the names and the values stay whole and the less important columns go.
+/// While numbers change, columns only disappear: a column that comes and goes would be worse.
+void MainWindow::fitValueColumns(bool mayShow) {
+    const std::array extra{ValuesModel::Lowest, ValuesModel::Highest};
+    if (mayShow) {
+        for (const int column : extra) {
+            m_valuesView->setColumnHidden(column, false);
+        }
+    }
+    const QAbstractItemView* const view = m_valuesView; // sizeHintForColumn() is public only there
+    int wanted = 0;
+    for (int column = 0; column < ValuesModel::ColumnCount; ++column) {
+        if (!m_valuesView->isColumnHidden(column)) {
+            wanted += std::max(view->sizeHintForColumn(column),
+                               m_valuesView->horizontalHeader()->sectionSizeHint(column));
+        }
+    }
+    if (wanted > m_valuesView->viewport()->width()) {
+        for (const int column : extra) {
+            m_valuesView->setColumnHidden(column, true);
+        }
+    }
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event) {
+    QMainWindow::resizeEvent(event);
+    fitValueColumns(true);
 }
 
 void MainWindow::updateGraphControls() {

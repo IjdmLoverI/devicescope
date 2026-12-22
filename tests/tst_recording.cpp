@@ -5,6 +5,7 @@
 #include <QProcess>
 #include <QtTest>
 
+#include <clocale>
 #include <cstdio>
 
 using namespace ds;
@@ -394,7 +395,16 @@ void TestRecording::exportsWorkbook() {
         QFile old(target);
         QVERIFY(old.open(QIODevice::WriteOnly)); // an old file is replaced
     }
+    // On Linux Qt takes the locale of the user, and in many of them 1.5 is written as "1,5". Such
+    // numbers would make the file unreadable.
+    for (const char* const name : {"uk-UA", "uk_UA.UTF-8", "de_DE.UTF-8"}) {
+        if (std::setlocale(LC_NUMERIC, name) != nullptr) {
+            break;
+        }
+    }
+    qInfo("decimal separator: %s", std::localeconv()->decimal_point);
     const ExportResult result = exportSession(m_file, id, target, false, noStop);
+    std::setlocale(LC_NUMERIC, "C");
     QVERIFY2(result.ok, qPrintable(result.error));
     QCOMPARE(result.rows, 11);
     QFile file(target);

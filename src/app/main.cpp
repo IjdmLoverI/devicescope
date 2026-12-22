@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QIcon>
 #include <QStandardPaths>
 
 #include <cstdlib>
@@ -23,6 +24,8 @@ int main(int argc, char** argv) {
     const QApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("DeviceScope"));
     QCoreApplication::setApplicationVersion(QStringLiteral(DS_VERSION));
+
+    QGuiApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/devicescope.png")));
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Shows, records and exports data of a device"));

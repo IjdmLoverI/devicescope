@@ -19,7 +19,8 @@ qt_add_resources(ds_gui formats
         ${PROJECT_SOURCE_DIR}/formats/motion-sensor.json
         ${PROJECT_SOURCE_DIR}/formats/water-tank.json)
 
-qt_add_resources(ds_gui icons PREFIX /icons BASE icons FILES icons/check.png)
+qt_add_resources(ds_gui icons PREFIX /icons BASE icons FILES
+    icons/check.png icons/devicescope.png)
 
 if(DS_WITH_TRANSLATIONS)
     find_package(Qt6 6.8 REQUIRED COMPONENTS LinguistTools)

@@ -53,11 +53,14 @@ set(minizip_sources ${minizip_dir}/ioapi.c ${minizip_dir}/zip.c)
 if(WIN32)
     list(APPEND minizip_sources ${minizip_dir}/iowin32.c)
 endif()
-add_library(ds_xlsxwriter STATIC ${zlib_sources} ${xlsxwriter_sources} ${minizip_sources})
+# The "dtoa" part writes numbers with a point in any locale; sprintf() would write a comma in some.
+add_library(ds_xlsxwriter STATIC ${zlib_sources} ${xlsxwriter_sources} ${minizip_sources}
+    ${xlsxwriter_SOURCE_DIR}/third_party/dtoa/emyg_dtoa.c)
 target_include_directories(ds_xlsxwriter SYSTEM
     PUBLIC ${xlsxwriter_SOURCE_DIR}/include
     PRIVATE ${zlib_SOURCE_DIR})
-target_compile_definitions(ds_xlsxwriter PRIVATE USE_STANDARD_TMPFILE USE_NO_MD5)
+target_compile_definitions(ds_xlsxwriter PRIVATE
+    USE_STANDARD_TMPFILE USE_NO_MD5 USE_DTOA_LIBRARY)
 if(MSVC)
     target_compile_definitions(ds_xlsxwriter PRIVATE
         _CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_WARNINGS)

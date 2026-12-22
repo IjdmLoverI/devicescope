@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -67,7 +68,9 @@ jobs:
       - name: Install tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ninja-build libgl1-mesa-dev libxkbcommon-dev clang-tidy-18 fonts-dejavu-core
+          sudo apt-get install -y -qq ninja-build libgl1-mesa-dev libxkbcommon-dev \
+            clang-tidy-18 fonts-dejavu-core
+          sudo locale-gen uk_UA.UTF-8 > /dev/null
       - name: Build
         run: |
           cmake --preset asan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
@@ -157,7 +160,7 @@ jobs:
         run: ctest --preset tsan
 
   windows:
-    name: Windows, MSVC
+    name: Windows, MSVC and the portable zip
     needs: quick
     runs-on: windows-2022
     timeout-minutes: 40
@@ -177,7 +180,8 @@ jobs:
       - name: Build
         shell: bash
         run: |
-          cmake --preset release -DFETCHCONTENT_BASE_DIR="${FETCHCONTENT_BASE_DIR//\\//}"
+          cmake --preset release -DFETCHCONTENT_BASE_DIR="${FETCHCONTENT_BASE_DIR//\\//}" \
+            -DDS_BUILD_BENCH=ON
           cmake --build --preset release
       - name: Test
         env:
@@ -187,3 +191,45 @@ jobs:
         run: |
           pip install --quiet openpyxl
           python tests/check_workbook.py export.xlsx
+      - name: Make the zip
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern "project\(DeviceScope VERSION (\S+)").Matches[0].Groups[1].Value
+          ./packaging/package-windows.ps1 -Build build/release -Qt $env:QT_ROOT_DIR -Version $version
+      - name: Start the program from the zip, without Qt and Visual Studio around
+        run: ./packaging/try-package.ps1 -Zip (Get-Item dist/*.zip).FullName -Pictures pictures
+      - name: Measure
+        shell: bash
+        run: |
+          PATH="$QT_ROOT_DIR/bin:$PATH" build/release/bin/devicescope_bench.exe \
+            --rates 1000,10000,50000 --seconds 10 --record | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeviceScope-windows
+          path: dist/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-pictures
+          path: pictures
+
+  release:
+    name: Draft release with the zip
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, threads, windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: DeviceScope-windows
+          path: dist
+      # A draft: a person reads it and presses the button.
+      - run: |
+          (cd dist && sha256sum *.zip | tee SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --draft --generate-notes dist/*
+        env:
+          GH_TOKEN: ${{ github.token }}

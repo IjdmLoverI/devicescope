@@ -1,0 +1,45 @@
+# Makes the portable zip: the program, the Qt libraries it needs, the packet descriptions and the
+# licence texts. Run it in a Visual Studio command prompt after a release build.
+param(
+    [Parameter(Mandatory)] [string] $Build,
+    [Parameter(Mandatory)] [string] $Qt,
+    [Parameter(Mandatory)] [string] $Version,
+    [string] $Out = "dist"
+)
+$ErrorActionPreference = "Stop"
+$root = Split-Path $PSScriptRoot
+$name = "DeviceScope-$Version-windows-x64"
+$folder = Join-Path $Out $name
+if (Test-Path $folder) { Remove-Item -Recurse -Force $folder }
+New-Item -ItemType Directory -Force $folder | Out-Null
+
+Copy-Item "$Build/bin/devicescope.exe" $folder
+& "$Qt/bin/windeployqt.exe" --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler `
+    --translations uk --skip-plugin-types tls,networkinformation,generic,iconengines,imageformats `
+    --exclude-plugins qsqlibase,qsqlmimer,qsqloci,qsqlodbc,qsqlpsql "$folder/devicescope.exe"
+if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
+
+# The C++ runtime of Microsoft, so that nothing has to be installed.
+$crt = Get-ChildItem "$env:VCToolsRedistDir/x64" -Directory -Filter "Microsoft.VC*.CRT" | Select-Object -First 1
+if (-not $crt) { throw "The C++ runtime was not found" }
+Copy-Item "$($crt.FullName)/*.dll" $folder
+
+Copy-Item -Recurse "$root/formats" $folder
+Copy-Item -Recurse "$root/licenses" $folder
+Copy-Item "$root/THIRD_PARTY.md" "$folder/licenses/THIRD_PARTY.txt"
+Copy-Item "$root/LICENSE" "$folder/licenses/DeviceScope.txt"
+# The bill of materials that Qt ships: every part inside Qt with its copyright and licence.
+Get-ChildItem "$Qt/sbom" -Filter "*.spdx" -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -match "^(qtbase|qtserialport|qttranslations)-[\d.]+\.spdx$" } |
+    Copy-Item -Destination "$folder/licenses"
+Copy-Item "$root/packaging/README.txt" $folder
+
+# Nothing under the GPL may get in by accident.
+$allowed = "Qt6Core", "Qt6Gui", "Qt6Widgets", "Qt6Network", "Qt6Sql", "Qt6SerialPort"
+$extra = Get-ChildItem $folder -Filter "Qt6*.dll" | Where-Object { $_.BaseName -notin $allowed }
+if ($extra) { throw "Unexpected Qt libraries: $($extra.Name -join ', ')" }
+
+$zip = Join-Path $Out "$name.zip"
+if (Test-Path $zip) { Remove-Item $zip }
+Compress-Archive -Path $folder -DestinationPath $zip
+Write-Output "$zip $([math]::Round((Get-Item $zip).Length / 1MB, 1)) MB"
