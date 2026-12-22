@@ -48,7 +48,7 @@ public:
     static constexpr int kWrongCodes = 5;
 
     explicit WebServer(std::shared_ptr<const CurrentStore> current);
-    /// Stops and waits for the threads, two seconds at most when a viewer hangs.
+    /// Stops and waits for the threads: about three seconds at most when a viewer hangs.
     ~WebServer();
     WebServer(const WebServer&) = delete;
     WebServer& operator=(const WebServer&) = delete;

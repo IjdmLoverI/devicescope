@@ -295,8 +295,9 @@ void WebServer::Running::setRoutes() {
     page("/page.css", kPageCss, "text/css; charset=utf-8");
     // Tells the page whether to ask for the code.
     m_server.Get("/session", [this](const httplib::Request& request, httplib::Response& response) {
-        response.set_content(allowed(request) ? "{\"allowed\":true}" : "{\"allowed\":false}",
-                             "application/json");
+        const nlohmann::json answer{{"allowed", allowed(request)},
+                                    {"full", m_viewers >= kMostViewers}};
+        response.set_content(answer.dump(), "application/json");
     });
     m_server.Post("/login", [this](const httplib::Request& request, httplib::Response& response) {
         login(request, response);

@@ -138,11 +138,10 @@ function draw() {
 
 function connect() {
   socket = new WebSocket(`ws://${location.host}/ws`);
-  let opened = false;
-  socket.onopen = () => { opened = true; pause = 500; socket.send(`graph ${chosen}`); };
+  socket.onopen = () => { pause = 500; socket.send(`graph ${chosen}`); };
   socket.onmessage = (event) => render(JSON.parse(event.data));
   socket.onclose = () => {
-    setState(opened || !last ? words.lost : words.busy, 'warning');
+    setState(words.lost, 'warning');
     pause = Math.min(pause * 2, 10000);
     setTimeout(begin, pause);
   };
@@ -151,7 +150,13 @@ function connect() {
 async function begin() {
   try {
     const answer = await fetch('session');
-    if ((await answer.json()).allowed) { connect(); return; }
+    const session = await answer.json();
+    if (session.allowed && session.full) {
+      setState(words.busy, 'warning');
+      setTimeout(begin, 3000);
+      return;
+    }
+    if (session.allowed) { connect(); return; }
     show('login');
     setState('', '');
     $('code').focus();
