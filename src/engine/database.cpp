@@ -125,7 +125,8 @@ bool Database::open() {
     // FULL: a saved portion is really on the disk and survives a power loss. There are only a few
     // portions a second, so this costs little.
     if (!run(QStringLiteral("PRAGMA journal_mode=WAL")) ||
-        !run(QStringLiteral("PRAGMA synchronous=FULL"))) {
+        !run(QStringLiteral("PRAGMA synchronous=FULL")) ||
+        !run(QStringLiteral("PRAGMA foreign_keys=ON"))) {
         return false;
     }
     if (version == kSchemaVersion) {

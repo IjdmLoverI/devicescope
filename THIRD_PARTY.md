@@ -23,6 +23,11 @@ texts are in `licenses/`, also inside the Windows package.
 - The source code of this Qt version:
   <https://download.qt.io/archive/qt/6.8/6.8.3/submodules/> (`qtbase`, `qtserialport`,
   `qttranslations`).
+- Why 6.8.3 and not a newer one: 6.8 is a line with long-term support, and 6.8.3 is its last version with
+  ready packages for everybody. Qt publishes [known vulnerabilities](https://wiki.qt.io/List_of_known_vulnerabilities_in_Qt_products),
+  and some of them, like some of SQLite inside it, are fixed only in later versions. Checked on
+  23 December 2026: they are in parts that this program does not use. It makes no HTTP or TLS
+  connections through Qt, opens no images, SVG or XML from outside, and runs only its own SQL.
 - Qt contains parts of other authors under permissive licences. Their texts are in
   `licenses/qt-third-party.txt`, taken from the source code of this Qt version. The Windows package
   also has the lists that Qt ships (`licenses/qtbase-6.8.3.spdx` and others).

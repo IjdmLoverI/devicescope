@@ -90,13 +90,14 @@ bool UdpSource::writeBytes(const QByteArray& bytes) {
 void UdpSource::readAll() {
     while (m_socket.hasPendingDatagrams()) {
         const QNetworkDatagram datagram = m_socket.receiveDatagram();
+        if (datagram.data().isEmpty()) {
+            continue;
+        }
         if (m_settings.host.isEmpty()) {
             m_peer = datagram.senderAddress();
             m_peerPort = static_cast<quint16>(datagram.senderPort());
         }
-        if (!datagram.data().isEmpty()) {
-            emit received(datagram.data());
-        }
+        emit received(datagram.data());
     }
 }
 

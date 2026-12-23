@@ -14,6 +14,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <memory>
 
@@ -192,8 +193,20 @@ public:
     }
 
 private:
+    /// For a workbook that is not written to the end. The library closes the temporary file of a
+    /// sheet only when it puts the workbook together.
     struct Closer {
-        void operator()(lxw_workbook* workbook) const { lxw_workbook_free(workbook); }
+        void operator()(lxw_workbook* workbook) const {
+            lxw_worksheet* sheet = nullptr;
+            STAILQ_FOREACH(sheet, workbook->worksheets, list_pointers) {
+                if (sheet->optimize_tmpfile != nullptr) {
+                    // The library opened it. NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+                    std::fclose(sheet->optimize_tmpfile);
+                    sheet->optimize_tmpfile = nullptr;
+                }
+            }
+            lxw_workbook_free(workbook);
+        }
     };
 
     void keep(lxw_error error) {
@@ -308,8 +321,9 @@ public:
         std::vector<Column> columns;
         for (const Field& field : m_format.fields) {
             QString title = QString::fromStdString(ukrainian ? field.labelUk : field.label);
-            if (!field.unit.empty()) {
-                title += QStringLiteral(", ") + QString::fromStdString(field.unit);
+            const std::string& unit = ukrainian ? field.unitUk : field.unit;
+            if (!unit.empty()) {
+                title += QStringLiteral(", ") + QString::fromStdString(unit);
             }
             columns.push_back({title, &field});
         }
@@ -388,10 +402,15 @@ private:
     DecodedBatch m_batch;
 };
 
-/// "a/b.csv" -> "a/b (partial).csv"
+/// "a/b.csv" -> "a/b (partial).csv", or "a/b (partial 2).csv" if that one exists: nobody was asked
+/// whether it may be replaced.
 QString partialName(const QString& target) {
     const qsizetype dot = target.lastIndexOf(QLatin1Char('.'));
-    return target.left(dot) + QStringLiteral(" (partial)") + target.mid(dot);
+    QString name = target.left(dot) + QStringLiteral(" (partial)") + target.mid(dot);
+    for (int number = 2; QFileInfo::exists(name); ++number) {
+        name = target.left(dot) + QStringLiteral(" (partial %1)").arg(number) + target.mid(dot);
+    }
+    return name;
 }
 
 ExportResult failure(const QString& error) {

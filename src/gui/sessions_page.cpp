@@ -9,8 +9,10 @@
 #include <QDir>
 #include <QEvent>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QHeaderView>
 #include <QLabel>
+#include <QMessageBox>
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
@@ -196,6 +198,14 @@ void SessionsPage::askTarget() {
     if (!target.endsWith(QLatin1String(".csv"), Qt::CaseInsensitive) &&
         !target.endsWith(QLatin1String(".xlsx"), Qt::CaseInsensitive)) {
         target += suffix;
+        // The dialog asked about the name without the suffix.
+        if (QFileInfo::exists(target) &&
+            QMessageBox::question(
+                this, tr("Export the session"),
+                tr("%1 already exists. Replace it?").arg(QDir::toNativeSeparators(target))) !=
+                QMessageBox::Yes) {
+            return;
+        }
     }
     exportTo(target);
 }

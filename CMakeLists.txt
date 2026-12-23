@@ -21,6 +21,16 @@ if(DS_SANITIZE)
     add_link_options(-fsanitize=${DS_SANITIZE})
 endif()
 
+if(MSVC)
+    # The flags of RelWithDebInfo are made for development. This is the build that people download, so
+    # it gets full inlining, no incremental linking, and the protections that Windows offers.
+    string(REPLACE "/Ob1" "/Ob2" CMAKE_CXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
+    string(REPLACE "/Ob1" "/Ob2" CMAKE_C_FLAGS_RELWITHDEBINFO "${CMAKE_C_FLAGS_RELWITHDEBINFO}")
+    add_compile_options($<$<NOT:$<CONFIG:Debug>>:/guard:cf>)
+    add_link_options($<$<NOT:$<CONFIG:Debug>>:/guard:cf> $<$<NOT:$<CONFIG:Debug>>:/CETCOMPAT>
+        $<$<NOT:$<CONFIG:Debug>>:/INCREMENTAL:NO> $<$<NOT:$<CONFIG:Debug>>:/OPT:REF,ICF>)
+endif()
+
 include(cmake/Warnings.cmake)
 include(cmake/Dependencies.cmake)
 

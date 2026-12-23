@@ -8,7 +8,10 @@
 #include <cmath>
 #include <fstream>
 #include <initializer_list>
+#include <iterator>
+#include <optional>
 #include <set>
+#include <vector>
 
 namespace ds {
 
@@ -465,6 +468,104 @@ PacketFormat Reader::read(const Json& root) const {
     return format;
 }
 
+/// Reads the text once before the real reading, for the two mistakes that the library does not
+/// place: a number that no type can hold and a setting that is written twice.
+class FirstLook final : public nlohmann::json_sax<Json> {
+public:
+    /// The mistake and its place, or nothing.
+    struct Mistake {
+        std::size_t position = 0;
+        std::string path;
+        Message message;
+    };
+
+    static std::optional<Mistake> at(std::string_view text) {
+        const char* const begin = text.data();
+        const char* last = begin;
+        FirstLook look(text, last);
+        Json::sax_parse(Walker{begin, &last}, Walker{begin + text.size(), &last}, &look);
+        return std::move(look.m_mistake);
+    }
+
+    bool null() override { return true; }
+    bool boolean(bool /*value*/) override { return true; }
+    bool number_integer(number_integer_t /*value*/) override { return true; }
+    bool number_unsigned(number_unsigned_t /*value*/) override { return true; }
+    bool number_float(number_float_t /*value*/, const string_t& /*text*/) override { return true; }
+    bool string(string_t& /*value*/) override { return true; }
+    bool binary(binary_t& /*value*/) override { return true; }
+    bool start_array(std::size_t /*size*/) override { return true; }
+    bool end_array() override { return true; }
+    bool start_object(std::size_t /*size*/) override {
+        m_open.emplace_back();
+        return true;
+    }
+    bool end_object() override {
+        m_open.pop_back();
+        return true;
+    }
+    bool key(string_t& name) override {
+        if (m_open.back().insert(name).second) {
+            return true;
+        }
+        // The closing quote was the last letter read; the name begins at the quote before it.
+        const auto end = static_cast<std::size_t>(m_last - m_text.data());
+        const std::size_t quote = end >= 2 ? m_text.rfind('"', end - 2) : std::string_view::npos;
+        m_mistake = {.position = quote == std::string_view::npos ? 0 : quote,
+                     .path = {},
+                     .message = Message(
+                         QT_TRANSLATE_NOOP("FormatError", "The setting \"%1\" is written twice"),
+                         {name.substr(0, kMaxText)})};
+        return false;
+    }
+    bool parse_error(std::size_t position, const std::string& /*token*/,
+                     const nlohmann::detail::exception& error) override {
+        const bool number = dynamic_cast<const Json::out_of_range*>(&error) != nullptr;
+        m_mistake = {
+            .position = position > 0 ? position - 1 : 0,
+            .path = {},
+            .message =
+                number
+                    ? Message(QT_TRANSLATE_NOOP("FormatError", "This number is too large"))
+                    : Message(QT_TRANSLATE_NOOP(
+                          "FormatError", "This is not valid JSON: a comma, a bracket or a quote is "
+                                         "missing or extra near this place"))};
+        return false;
+    }
+
+private:
+    /// Goes over the text and tells how far the library has read.
+    struct Walker {
+        using iterator_category = std::input_iterator_tag;
+        using value_type = char;
+        using difference_type = std::ptrdiff_t;
+        using pointer = const char*;
+        using reference = const char&;
+
+        const char* at = nullptr;
+        const char** last = nullptr;
+
+        reference operator*() const { return *at; }
+        Walker& operator++() {
+            *last = ++at;
+            return *this;
+        }
+        Walker operator++(int) {
+            const Walker old = *this;
+            ++*this;
+            return old;
+        }
+        bool operator==(const Walker& other) const { return at == other.at; }
+    };
+
+    FirstLook(std::string_view text, const char*& last) : m_text(text), m_last(last) {}
+
+    std::string_view m_text;
+    const char*& m_last;
+    std::vector<std::set<std::string>> m_open;
+    std::optional<Mistake> m_mistake;
+};
+
 FormatError plainError(Message message) {
     FormatError error;
     error.message = std::move(message);
@@ -480,16 +581,14 @@ FormatResult parsePacketFormat(std::string_view json) {
                                                      "packet description")));
     }
     const Reader reader(json);
+    if (std::optional<FirstLook::Mistake> mistake = FirstLook::at(json)) {
+        return reader.errorAt(mistake->position, std::move(mistake->path),
+                              std::move(mistake->message));
+    }
     try {
         return reader.read(Json::parse(json));
     } catch (const LoadFailure& failure) {
         return failure.error;
-    } catch (const Json::parse_error& error) {
-        return reader.errorAt(
-            error.byte > 0 ? error.byte - 1 : 0, {},
-            Message(QT_TRANSLATE_NOOP("FormatError",
-                                      "This is not valid JSON: a comma, a bracket or a quote is "
-                                      "missing or extra near this place")));
     } catch (const Json::exception& error) {
         // Not expected after the checks above; still an answer, not a crash.
         return plainError(

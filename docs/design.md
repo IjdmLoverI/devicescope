@@ -59,7 +59,8 @@ expected answer needs no such pause.
 **The web view only reads.** It has its own threads and sends every viewer the newest state twice a
 second. Nothing is queued, so a slow viewer gets fewer states and holds nobody. The server listens
 on 127.0.0.1; for the local network it needs a separate choice and an access code of about 40 bits,
-with five wrong attempts a minute for everybody together. Requests with a foreign name in `Host` and
+with five wrong attempts a minute for everybody together. Only private and link-local addresses get an
+answer, because the computer may also have a public one. Requests with a foreign name in `Host` and
 live connections with a foreign `Origin` are refused, because a web site could otherwise read the
 values through the browser of the user. The page has a watch of its own: after 5 s without a message
 it says that the connection is lost, because a computer that fell asleep gives the browser no error.

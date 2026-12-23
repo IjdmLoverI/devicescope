@@ -100,6 +100,8 @@ sanitizers, fuzzes the parser, and starts the Windows zip in an empty folder.
 - Whole numbers of 64 bits above 2^53 (about 9,000,000,000,000,000) are rounded on the screen and in
   exports. The recording keeps the exact bytes.
 - "Sent" means that the system took the bytes. Only an answer proves that the device got them.
+- UDP: packets from every sender count as one device. Without a device address, commands go to the one
+  that sent last.
 - The web view is not encrypted. Use it in a network you trust.
 - A firewall may block the web view and incoming UDP. Windows asks about it once, and the answer can
   need an administrator.

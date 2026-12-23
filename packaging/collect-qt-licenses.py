@@ -42,7 +42,7 @@ for folder, place, entry in parts(source / "src"):
         continue
     if entry.get("LicenseId", entry.get("License", "")) == "":
         sys.exit(f"No licence is named for {title}")
-    copyright = [line for line in listed(entry, "Copyright", "Copyright")]
+    copyright = list(listed(entry, "Copyright", "Copyright"))
     if "CopyrightFile" in entry:
         copyright.append((folder / entry["CopyrightFile"]).read_text(encoding="utf-8").strip())
     files = [folder / name for name in listed(entry, "LicenseFile", "LicenseFiles")]

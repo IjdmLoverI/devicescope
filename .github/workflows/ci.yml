@@ -20,6 +20,7 @@ env:
   DS_NETWORK_TESTS: 1
   FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.deps
 
+# Actions are pinned by commit, so nobody can change them under this build.
 jobs:
   # Fast checks go first; the long jobs start only when these pass.
   quick:
@@ -27,7 +28,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: The tag names the version of the program
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -42,7 +43,7 @@ jobs:
           pipx install clang-format==22.1.8
           clang-format --version
           git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .deps
           key: deps-fuzz-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -64,13 +65,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
-      - uses: jurplel/install-qt-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           modules: qtserialport
           cache: true
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .deps
           key: deps-asan-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -101,17 +102,17 @@ jobs:
             build/asan/bin/tst_live sleepOfTheComputerIsCounted
       - name: Open the exported workbook with another program
         run: |
-          pip3 install --quiet --break-system-packages openpyxl
+          pip3 install --quiet --break-system-packages openpyxl==3.1.5
           python3 tests/check_workbook.py export.xlsx
       - name: Check the web page in a real browser
         run: |
-          pip3 install --quiet --break-system-packages playwright
+          pip3 install --quiet --break-system-packages playwright==1.66.1
           playwright install --with-deps chromium > /dev/null
           QT_QPA_PLATFORM=offscreen build/asan/bin/devicescope --demo --web 8080 --language en \
             --data-dir "$RUNNER_TEMP/data" &
           python3 tests/check_web_page.py http://127.0.0.1:8080 web-pictures
           kill %1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: web-pictures
           path: web-pictures
@@ -124,7 +125,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install tools
         run: |
           sudo apt-get update -qq
@@ -133,7 +134,7 @@ jobs:
           sudo sysctl vm.mmap_rnd_bits=28
       # With the ready-made Qt the sanitizer cannot see the locks inside Qt and reports races that
       # do not exist. So Qt itself is built with the sanitizer, once, and kept in the cache.
-      - uses: actions/cache/restore@v6
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: qt
         with:
           path: ~/qt-tsan
@@ -158,12 +159,12 @@ jobs:
           "$HOME/qt-tsan/bin/qt-configure-module" ../qtserialport-everywhere-src-$QT_VERSION > /dev/null
           cmake --build . --parallel && cmake --install . > /dev/null
       # Saved at once: a failed test later must not throw this long build away.
-      - uses: actions/cache/save@v6
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.qt.outputs.cache-hit != 'true'
         with:
           path: ~/qt-tsan
           key: qt-tsan-${{ env.QT_VERSION }}-1
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .deps
           key: deps-tsan-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -185,8 +186,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: jurplel/install-qt-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
@@ -199,7 +200,7 @@ jobs:
             $name, $value = $_ -split "=", 2
             if ([Environment]::GetEnvironmentVariable($name) -cne $value) { "$name=$value" >> $env:GITHUB_ENV }
           }
-      - uses: actions/cache@v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .deps
           key: deps-msvc-${{ hashFiles('cmake/Dependencies.cmake') }}
@@ -215,8 +216,14 @@ jobs:
         run: ctest --preset release
       - name: Open the exported workbook with another program
         run: |
-          pip install --quiet openpyxl
+          pip install --quiet openpyxl==3.1.5
           python tests/check_workbook.py export.xlsx
+      - name: The program has the protections of Windows
+        run: |
+          $facts = (dumpbin /nologo /headers /loadconfig build/release/bin/devicescope.exe) -join "`n"
+          foreach ($want in "Dynamic base", "High Entropy", "NX compatible", "Control Flow Guard", "CET compatible") {
+            if ($facts -notmatch $want) { throw "Missing: $want" }
+          }
       - name: Make the zip
         run: |
           $version = (Select-String -Path CMakeLists.txt -Pattern "project\(DeviceScope VERSION (\S+)").Matches[0].Groups[1].Value
@@ -234,12 +241,12 @@ jobs:
         run: |
           PATH="$QT_ROOT_DIR/bin:$PATH" build/release/bin/devicescope_bench.exe \
             --rates 10000 --seconds 600 --record | tee -a "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: DeviceScope-windows
           path: dist/*.zip
           if-no-files-found: error
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: window-pictures
@@ -254,13 +261,13 @@ jobs:
     container: ubuntu:24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: What a reader has already, sudo and Qt from the installer
         run: |
           echo 'APT::Get::Assume-Yes "true";' > /etc/apt/apt.conf.d/90yes
           apt-get update -qq
           apt-get install -qq sudo python3-venv ca-certificates > /dev/null
-          python3 -m venv /opt/aqt && /opt/aqt/bin/pip install --quiet aqtinstall
+          python3 -m venv /opt/aqt && /opt/aqt/bin/pip install --quiet aqtinstall==3.3.0
           /opt/aqt/bin/aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m qtserialport -O "$HOME/Qt"
       - name: Follow the README
         env:
@@ -277,7 +284,7 @@ jobs:
           apt-get install -qq xvfb > /dev/null
           ldd "$HOME/Qt/$QT_VERSION/gcc_64/plugins/platforms/libqxcb.so" | grep "not found" && exit 1
           xvfb-run -a build/release/bin/devicescope --demo --after 5 --screenshot display.png
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: readme-linux-pictures
           path: "*.png"
@@ -288,10 +295,10 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Only the files of Qt, at the place where its installer puts them. Nothing in the environment
       # says where they are.
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           arch: win64_msvc2022_64
@@ -309,7 +316,7 @@ jobs:
           python tests\readme_steps.py bat demo.png > steps.bat || exit /b 1
           call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
           call steps.bat || exit /b 1
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: readme-windows-picture
           path: demo.png
@@ -324,8 +331,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: DeviceScope-windows
           path: dist

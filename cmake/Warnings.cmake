@@ -1,4 +1,4 @@
-# Own code is built with strict warnings that stop the build. Third-party code is not.
+# Own code is built with strict warnings; in CI they stop the build. Third-party code is not.
 add_library(ds_warnings INTERFACE)
 if(MSVC)
     target_compile_options(ds_warnings INTERFACE /W4 /permissive- /utf-8 /Zc:__cplusplus)

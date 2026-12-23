@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Force $folder | Out-Null
 Copy-Item "$Build/bin/devicescope.exe" $folder
 & "$Qt/bin/windeployqt.exe" --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --no-system-dxc-compiler `
     --translations uk --skip-plugin-types tls,networkinformation,generic,iconengines,imageformats `
-    --exclude-plugins qsqlibase,qsqlmimer,qsqloci,qsqlodbc,qsqlpsql "$folder/devicescope.exe"
+    --exclude-plugins qsqlibase,qsqlmimer,qsqloci,qsqlodbc,qsqlpsql,qmodernwindowsstyle "$folder/devicescope.exe"
 if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 
 # The C++ runtime of Microsoft, so that nothing has to be installed.
