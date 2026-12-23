@@ -42,6 +42,9 @@ private:
     void updateButtons();
     void askTarget();
     void showResult(const ExportResult& result, const QString& target);
+    /// What the list itself has to say, or nothing. The result of an export stays until the next
+    /// one.
+    void showAboutList(const QString& text);
 
     QString m_database;
     SessionsModel* m_model;
@@ -53,6 +56,7 @@ private:
     QProgressBar* m_progress;
     ElidedLabel* m_message;
     int m_reloads = 0;
+    bool m_messageIsAboutList = false;
     /// Shared with the background work; true means "stop".
     std::shared_ptr<std::atomic<bool>> m_stopExport;
 };

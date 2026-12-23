@@ -416,6 +416,11 @@ void TestWindow::exportsFromThePage() {
         });
     };
     QTRY_VERIFY(failed());
+    // Reading the list again does not wipe the result.
+    QSignalSpy read(page->findChild<QTableView*>()->model(), &QAbstractItemModel::modelReset);
+    page->reload(0);
+    QTRY_COMPARE(read.count(), 1);
+    QVERIFY(failed());
 }
 
 void TestWindow::pauseAndZoom() {
