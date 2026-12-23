@@ -168,14 +168,21 @@ void SessionsPage::reload(qint64 active) {
             }
             m_table->selectRow(row);
             if (!list.error.isEmpty()) {
-                m_message->setFullText(tr("Cannot read the recordings: %1").arg(list.error));
+                showAboutList(tr("Cannot read the recordings: %1").arg(list.error));
             } else if (list.sessions.empty()) {
-                m_message->setFullText(tr("No recordings yet. Press Record during a session."));
-            } else if (!exporting()) {
-                m_message->setFullText({});
+                showAboutList(tr("No recordings yet. Press Record during a session."));
+            } else {
+                showAboutList({});
             }
             updateButtons();
         });
+}
+
+void SessionsPage::showAboutList(const QString& text) {
+    if (!text.isEmpty() || m_messageIsAboutList) {
+        m_message->setFullText(text);
+    }
+    m_messageIsAboutList = !text.isEmpty();
 }
 
 void SessionsPage::askTarget() {
@@ -218,6 +225,7 @@ void SessionsPage::exportTo(const QString& target) {
     m_stopExport = std::make_shared<std::atomic<bool>>(false);
     m_progress->setValue(0);
     m_message->setFullText({});
+    m_messageIsAboutList = false;
     updateButtons();
     const auto progress = [page = QPointer<SessionsPage>(this), stop = m_stopExport,
                            last = -1](double part) mutable {
