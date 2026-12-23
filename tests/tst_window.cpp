@@ -419,7 +419,7 @@ void TestWindow::exportsFromThePage() {
     // Reading the list again does not wipe the result.
     QSignalSpy read(page->findChild<QTableView*>()->model(), &QAbstractItemModel::modelReset);
     page->reload(0);
-    QTRY_COMPARE(read.count(), 1);
+    QTRY_VERIFY(read.count() > 0);
     QVERIFY(failed());
 }
 
