@@ -200,6 +200,7 @@ private:
             lxw_worksheet* sheet = nullptr;
             STAILQ_FOREACH(sheet, workbook->worksheets, list_pointers) {
                 if (sheet->optimize_tmpfile != nullptr) {
+                    // The library opened it. NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
                     std::fclose(sheet->optimize_tmpfile);
                     sheet->optimize_tmpfile = nullptr;
                 }
