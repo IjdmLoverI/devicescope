@@ -1,0 +1,22 @@
+{
+  "name": { "en": "Weather station", "uk": "Метеостанція" },
+  "description": "Short packets with a length byte and CRC-16. The default format of the demo.",
+  "byteOrder": "little",
+  "start": "AA 55",
+  "length": { "type": "u8", "counts": "payload", "max": 64 },
+  "fields": [
+    { "name": "number", "type": "u16", "role": "sequence",
+      "label": { "en": "Packet number", "uk": "Номер пакета" } },
+    { "name": "temperature", "type": "i16", "scale": 0.01, "unit": "°C", "min": 10, "max": 40,
+      "label": { "en": "Temperature", "uk": "Температура" } },
+    { "name": "humidity", "type": "u8", "unit": "%", "min": 20, "max": 90,
+      "label": { "en": "Humidity", "uk": "Вологість" } },
+    { "name": "pressure", "type": "u16", "scale": 0.1, "unit": { "en": "hPa", "uk": "гПа" }, "min": 980, "max": 1040,
+      "label": { "en": "Pressure", "uk": "Тиск" } },
+    { "name": "wind", "type": "u16", "scale": 0.01, "unit": { "en": "m/s", "uk": "м/с" }, "min": 0, "max": 20,
+      "label": { "en": "Wind speed", "uk": "Швидкість вітру" } },
+    { "name": "rain", "type": "bool",
+      "label": { "en": "Rain", "uk": "Дощ" } }
+  ],
+  "checksum": { "type": "crc16-modbus", "byteOrder": "little", "from": "start" }
+}

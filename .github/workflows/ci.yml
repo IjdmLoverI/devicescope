@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -12,12 +13,325 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  QT_VERSION: 6.8.3
+  CMAKE_BUILD_PARALLEL_LEVEL: 4
+  CTEST_PARALLEL_LEVEL: 4
+  DS_NETWORK_TESTS: 1
+  FETCHCONTENT_BASE_DIR: ${{ github.workspace }}/.deps
+
 jobs:
-  repository:
-    name: Repository files
+  # Fast checks go first; the long jobs start only when these pass.
+  quick:
+    name: Format and fuzz
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - name: Licence and README are present
-        run: test -s LICENSE && test -s README.md
+      - uses: actions/checkout@v7
+      - name: The tag names the version of the program
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version=$(sed -n 's/^project(DeviceScope VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          tag=${GITHUB_REF_NAME#v}
+          if [ "${tag%%-*}" != "$version" ]; then # a trial tag may end with "-rc1" or "-test"
+            echo "::error::The tag is $GITHUB_REF_NAME, but CMakeLists.txt says $version"
+            exit 1
+          fi
+      - name: Formatting
+        run: |
+          pipx install clang-format==22.1.8
+          clang-format --version
+          git ls-files '*.h' '*.cpp' | xargs clang-format --dry-run -Werror
+      - uses: actions/cache@v6
+        with:
+          path: .deps
+          key: deps-fuzz-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build the fuzz targets
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build
+          cmake --preset fuzz -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR"
+          cmake --build --preset fuzz
+      - name: Fuzz the parser and the description reader for a minute each
+        run: |
+          mkdir -p corpus/parser corpus/format
+          cp formats/*.json corpus/format/
+          build/fuzz/bin/fuzz_stream_parser -max_total_time=60 -max_len=4096 -print_final_stats=1 corpus/parser
+          build/fuzz/bin/fuzz_packet_format -max_total_time=60 -max_len=4096 -print_final_stats=1 corpus/format
+
+  linux:
+    name: Linux, address and undefined behaviour sanitizers
+    needs: quick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtserialport
+          cache: true
+      - uses: actions/cache@v6
+        with:
+          path: .deps
+          key: deps-asan-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libgl1-mesa-dev libxkbcommon-dev \
+            clang-tidy-18 fonts-dejavu-core
+          sudo locale-gen uk_UA.UTF-8 > /dev/null
+      - name: Build
+        run: |
+          cmake --preset asan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
+            -DDS_WARNINGS_AS_ERRORS=ON \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+          cmake --build --preset asan
+      - name: Test
+        env:
+          DS_KEEP_WORKBOOK: ${{ github.workspace }}/export.xlsx
+          DS_SMALL_DISK: /mnt/small
+        run: |
+          sudo mkdir /mnt/small && sudo mount -t tmpfs -o size=1m,uid=$(id -u) tmpfs /mnt/small
+          ctest --preset asan
+      # A computer in CI never sleeps. In a time namespace its clocks look as if it had slept for a
+      # day, and a clock that does not count the sleep is found out.
+      - name: The clock counts the sleep of the computer
+        run: |
+          sudo unshare --time --fork --boottime 86400 \
+            build/asan/bin/tst_live sleepOfTheComputerIsCounted
+      - name: Open the exported workbook with another program
+        run: |
+          pip3 install --quiet --break-system-packages openpyxl
+          python3 tests/check_workbook.py export.xlsx
+      - name: Check the web page in a real browser
+        run: |
+          pip3 install --quiet --break-system-packages playwright
+          playwright install --with-deps chromium > /dev/null
+          QT_QPA_PLATFORM=offscreen build/asan/bin/devicescope --demo --web 8080 --language en \
+            --data-dir "$RUNNER_TEMP/data" &
+          python3 tests/check_web_page.py http://127.0.0.1:8080 web-pictures
+          kill %1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-pictures
+          path: web-pictures
+      - name: clang-tidy
+        run: git ls-files 'src/*.cpp' | xargs -P 4 -n 1 clang-tidy-18 -p build/asan --quiet
+
+  threads:
+    name: Linux, thread sanitizer
+    needs: quick
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ninja-build libudev-dev libfontconfig-dev libfreetype-dev fonts-dejavu-core
+          # The sanitizer of this compiler does not work with more random address bits.
+          sudo sysctl vm.mmap_rnd_bits=28
+      # With the ready-made Qt the sanitizer cannot see the locks inside Qt and reports races that
+      # do not exist. So Qt itself is built with the sanitizer, once, and kept in the cache.
+      - uses: actions/cache/restore@v6
+        id: qt
+        with:
+          path: ~/qt-tsan
+          key: qt-tsan-${{ env.QT_VERSION }}-1
+      - name: Build Qt with the thread sanitizer
+        if: steps.qt.outputs.cache-hit != 'true'
+        run: |
+          base=https://download.qt.io/archive/qt/6.8/$QT_VERSION/submodules
+          mkdir -p "$RUNNER_TEMP/qt" && cd "$RUNNER_TEMP/qt"
+          for module in qtbase qtserialport; do
+            curl -sSfL "$base/$module-everywhere-src-$QT_VERSION.tar.xz" | tar xJ
+          done
+          mkdir build-base && cd build-base
+          CC=clang-18 CXX=clang++-18 ../qtbase-everywhere-src-$QT_VERSION/configure \
+            -prefix "$HOME/qt-tsan" -release -sanitize thread -platform linux-clang \
+            -nomake examples -nomake tests -no-opengl -no-dbus -no-icu -no-openssl -no-glib \
+            -qt-sqlite -qt-libpng -qt-libjpeg -qt-harfbuzz -qt-pcre -no-xcb \
+            > ../configure.log 2>&1 || { tail -50 ../configure.log; exit 1; }
+          cmake --build . --parallel > ../build.log 2>&1 || { tail -50 ../build.log; exit 1; }
+          cmake --install . > /dev/null
+          mkdir ../build-serial && cd ../build-serial
+          "$HOME/qt-tsan/bin/qt-configure-module" ../qtserialport-everywhere-src-$QT_VERSION > /dev/null
+          cmake --build . --parallel && cmake --install . > /dev/null
+      # Saved at once: a failed test later must not throw this long build away.
+      - uses: actions/cache/save@v6
+        if: steps.qt.outputs.cache-hit != 'true'
+        with:
+          path: ~/qt-tsan
+          key: qt-tsan-${{ env.QT_VERSION }}-1
+      - uses: actions/cache@v6
+        with:
+          path: .deps
+          key: deps-tsan-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build
+        run: |
+          cmake --preset tsan -DFETCHCONTENT_BASE_DIR="$FETCHCONTENT_BASE_DIR" \
+            -DCMAKE_PREFIX_PATH="$HOME/qt-tsan" -DDS_WITH_TRANSLATIONS=OFF \
+            -DDS_WARNINGS_AS_ERRORS=ON \
+            -DCMAKE_C_COMPILER=clang-18 -DCMAKE_CXX_COMPILER=clang++-18
+          cmake --build --preset tsan
+      - name: Test
+        env:
+          TSAN_OPTIONS: halt_on_error=1 second_deadlock_stack=1
+        run: ctest --preset tsan
+
+  windows:
+    name: Windows, MSVC and the portable zip
+    needs: quick
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: qtserialport
+          cache: true
+      - name: Take the compiler of Visual Studio into the environment
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvars64.bat`" > nul && set" | ForEach-Object {
+            $name, $value = $_ -split "=", 2
+            if ([Environment]::GetEnvironmentVariable($name) -cne $value) { "$name=$value" >> $env:GITHUB_ENV }
+          }
+      - uses: actions/cache@v6
+        with:
+          path: .deps
+          key: deps-msvc-${{ hashFiles('cmake/Dependencies.cmake') }}
+      - name: Build
+        shell: bash
+        run: |
+          cmake --preset release -DFETCHCONTENT_BASE_DIR="${FETCHCONTENT_BASE_DIR//\\//}" \
+            -DDS_BUILD_BENCH=ON -DDS_WARNINGS_AS_ERRORS=ON
+          cmake --build --preset release
+      - name: Test
+        env:
+          DS_KEEP_WORKBOOK: ${{ github.workspace }}/export.xlsx
+        run: ctest --preset release
+      - name: Open the exported workbook with another program
+        run: |
+          pip install --quiet openpyxl
+          python tests/check_workbook.py export.xlsx
+      - name: Make the zip
+        run: |
+          $version = (Select-String -Path CMakeLists.txt -Pattern "project\(DeviceScope VERSION (\S+)").Matches[0].Groups[1].Value
+          ./packaging/package-windows.ps1 -Build build/release -Qt $env:QT_ROOT_DIR -Version $version
+      - name: Start the program from the zip, without Qt and Visual Studio around
+        run: ./packaging/try-package.ps1 -Zip (Get-Item dist/*.zip).FullName -Pictures pictures
+      - name: Measure
+        shell: bash
+        run: |
+          PATH="$QT_ROOT_DIR/bin:$PATH" build/release/bin/devicescope_bench.exe \
+            --rates 1000,10000,50000 --seconds 10 --record | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Ten minutes without a pause, before a release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          PATH="$QT_ROOT_DIR/bin:$PATH" build/release/bin/devicescope_bench.exe \
+            --rates 10000 --seconds 600 --record | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: DeviceScope-windows
+          path: dist/*.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: window-pictures
+          path: pictures
+
+  # The commands of the README, exactly as they stand there, on systems where nothing else was
+  # prepared. The program has to start and leave a picture of the demo.
+  readme-linux:
+    name: README on a clean Ubuntu
+    needs: quick
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: What a reader has already, sudo and Qt from the installer
+        run: |
+          echo 'APT::Get::Assume-Yes "true";' > /etc/apt/apt.conf.d/90yes
+          apt-get update -qq
+          apt-get install -qq sudo python3-venv ca-certificates > /dev/null
+          python3 -m venv /opt/aqt && /opt/aqt/bin/pip install --quiet aqtinstall
+          /opt/aqt/bin/aqt install-qt linux desktop $QT_VERSION linux_gcc_64 -m qtserialport -O "$HOME/Qt"
+      - name: Follow the README
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 tests/readme_steps.py sh demo.png > steps.sh
+          bash steps.sh 2>&1 | tee build.log
+          exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: The compiler of Ubuntu gives no warnings either
+        run: "! grep -n '^/.*warning:' build.log"
+      - name: Start the program on a display
+        run: |
+          apt-get install -qq xvfb > /dev/null
+          ldd "$HOME/Qt/$QT_VERSION/gcc_64/plugins/platforms/libqxcb.so" | grep "not found" && exit 1
+          xvfb-run -a build/release/bin/devicescope --demo --after 5 --screenshot display.png
+      - uses: actions/upload-artifact@v7
+        with:
+          name: readme-linux-pictures
+          path: "*.png"
+
+  readme-windows:
+    name: README on a clean Windows
+    needs: quick
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      # Only the files of Qt, at the place where its installer puts them. Nothing in the environment
+      # says where they are.
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          arch: win64_msvc2022_64
+          modules: qtserialport
+          dir: 'C:\'
+          set-env: false
+          cache: true
+          cache-key-prefix: install-qt-readme
+      - name: Follow the README
+        shell: cmd
+        env:
+          QT_QPA_PLATFORM: offscreen
+          QT_QPA_FONTDIR: C:\Windows\Fonts
+        run: |
+          python tests\readme_steps.py bat demo.png > steps.bat || exit /b 1
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          call steps.bat || exit /b 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: readme-windows-picture
+          path: demo.png
+          if-no-files-found: error
+
+  release:
+    name: Draft release with the zip
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, threads, windows, readme-linux, readme-windows]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: DeviceScope-windows
+          path: dist
+      # A draft: a person reads it and presses the button.
+      - run: |
+          (cd dist && sha256sum *.zip | tee SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --draft --generate-notes dist/*
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -1,0 +1,3 @@
+# Widgets and layouts belong to their parents, which is how Qt manages memory.
+InheritParentConfig: true
+Checks: '-cppcoreguidelines-owning-memory'

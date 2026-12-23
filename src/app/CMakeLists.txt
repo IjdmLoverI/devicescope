@@ -1,0 +1,8 @@
+qt_add_executable(devicescope WIN32 main.cpp)
+target_link_libraries(devicescope PRIVATE ds_gui ds_warnings)
+target_compile_definitions(devicescope PRIVATE DS_VERSION="${PROJECT_VERSION}")
+if(WIN32)
+    enable_language(RC)
+    configure_file(${PROJECT_SOURCE_DIR}/packaging/devicescope.rc.in devicescope.rc @ONLY)
+    target_sources(devicescope PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/devicescope.rc)
+endif()

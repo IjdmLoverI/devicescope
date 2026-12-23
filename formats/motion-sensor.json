@@ -1,0 +1,19 @@
+{
+  "name": { "en": "Motion sensor", "uk": "Датчик руху" },
+  "description": "Packets of a fixed size, big-endian, with a CRC-16 over the payload only.",
+  "byteOrder": "big",
+  "start": "A5 5A 01",
+  "fields": [
+    { "name": "number", "type": "u8", "role": "sequence",
+      "label": { "en": "Packet number", "uk": "Номер пакета" } },
+    { "name": "accel_x", "type": "i16", "scale": 0.001, "unit": "g", "min": -4, "max": 4,
+      "label": { "en": "Acceleration X", "uk": "Прискорення X" } },
+    { "name": "accel_y", "type": "i16", "scale": 0.001, "unit": "g", "min": -4, "max": 4,
+      "label": { "en": "Acceleration Y", "uk": "Прискорення Y" } },
+    { "name": "accel_z", "type": "i16", "scale": 0.001, "unit": "g", "min": -4, "max": 4,
+      "label": { "en": "Acceleration Z", "uk": "Прискорення Z" } },
+    { "name": "gyro_z", "type": "i32", "scale": 0.001, "decimals": 1, "unit": { "en": "°/s", "uk": "°/с" },
+      "label": { "en": "Rotation Z", "uk": "Обертання Z" }, "min": -250, "max": 250 }
+  ],
+  "checksum": { "type": "crc16-ccitt-false", "from": "payload" }
+}
