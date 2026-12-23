@@ -100,6 +100,24 @@ const char* stateName(LinkState state) {
 
 } // namespace
 
+bool isLocalAddress(std::string_view address) {
+    std::array<unsigned, 4> parts{};
+    const char* at = address.data();
+    const char* const end = at + address.size();
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const auto [next, error] = std::from_chars(at, end, parts.at(i));
+        const bool last = i + 1 == parts.size();
+        if (error != std::errc() || parts.at(i) > 255 ||
+            (last ? next != end : next == end || *next != '.')) {
+            return false;
+        }
+        at = last ? next : next + 1;
+    }
+    const auto [a, b, c, d] = parts;
+    return a == 127 || a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31) ||
+           (a == 169 && b == 254);
+}
+
 std::string stateJson(const LiveStore* store, std::size_t graphField) {
     nlohmann::json root;
     if (store == nullptr) {
@@ -266,6 +284,11 @@ bool WebServer::Running::allowed(const httplib::Request& request) const {
 httplib::Server::HandlerResponse WebServer::Running::check(const httplib::Request& request,
                                                            httplib::Response& response) const {
     using Answer = httplib::Server::HandlerResponse;
+    // The port is open on every network of the computer, and one of them may be the internet.
+    if (!isLocalAddress(request.remote_addr)) {
+        response.status = httplib::StatusCode::Forbidden_403;
+        return Answer::Handled;
+    }
     if (!hostIsOurs(request)) {
         response.status = httplib::StatusCode::MisdirectedRequest_421;
         return Answer::Handled;

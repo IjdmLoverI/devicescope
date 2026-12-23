@@ -68,6 +68,7 @@ private slots:
     void isOffUntilStarted();
     void givesThePage();
     void listensOnlyOnThisComputer();
+    void knowsLocalAddresses();
     void networkNeedsTheCode();
     void wrongCodesAreLimited();
     void refusesShortCode();
@@ -152,6 +153,18 @@ void TestWeb::listensOnlyOnThisComputer() {
     const auto page = client(address).Get("/");
     QVERIFY(page);
     QCOMPARE(page->status, 200);
+}
+
+void TestWeb::knowsLocalAddresses() {
+    for (const char* const local : {"127.0.0.1", "10.0.0.7", "192.168.1.5", "172.16.0.1",
+                                    "172.31.255.255", "169.254.10.20"}) {
+        QVERIFY2(isLocalAddress(local), local);
+    }
+    for (const char* const foreign :
+         {"8.8.8.8", "172.15.0.1", "172.32.0.1", "192.169.1.5", "100.64.0.1", "", "10.0.0",
+          "10.0.0.1.2", "10.0.0.256", "10.0.0.1x", "::1"}) {
+        QVERIFY2(!isLocalAddress(foreign), foreign);
+    }
 }
 
 void TestWeb::networkNeedsTheCode() {

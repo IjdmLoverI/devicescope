@@ -192,6 +192,10 @@ void TestPacketFormat::reportsMistakes_data() {
         QTest::newRow(name) << json << QByteArray(expected);
     };
     add("no comma", changed("\"Test\",", "\"Test\""), "line 3, column 13: This is not valid JSON");
+    add("number too large", changed("\"max\": 100", "\"max\": 1e999"),
+        "line 5, column 40: This number is too large");
+    add("setting written twice", changed("\"max\": 100", "\"max\": 100, \"max\": 90"),
+        "line 5, column 41: The setting \"max\" is written twice");
     add("empty file", QByteArray(), "line 1, column 1: This is not valid JSON");
     add("not an object", QByteArray(" [1]"), "line 1, column 2: An object { } is expected");
     add("unknown setting", changed("\"max\": 100", "\"most\": 100"),

@@ -43,8 +43,6 @@ target_compile_definitions(ds_httplib INTERFACE CPPHTTPLIB_WEBSOCKET_CLOSE_TIMEO
 if(WIN32)
     # The library needs Windows 10; some compilers offer the interfaces of an older one.
     target_compile_definitions(ds_httplib INTERFACE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
-endif()
-if(WIN32)
     target_link_libraries(ds_httplib INTERFACE ws2_32)
 endif()
 

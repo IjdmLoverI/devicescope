@@ -74,6 +74,9 @@ private:
     std::vector<std::thread> m_ending;
 };
 
+/// Whether an IPv4 address belongs to this computer or to a private network. Exposed for the tests.
+[[nodiscard]] bool isLocalAddress(std::string_view address);
+
 /// The state of a session as the page gets it. `graphField` is the field whose last minute is
 /// included. Exposed for the tests.
 [[nodiscard]] std::string stateJson(const LiveStore* store, std::size_t graphField);

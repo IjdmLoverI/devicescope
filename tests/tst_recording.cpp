@@ -118,6 +118,7 @@ private slots:
     void exportsCsv();
     void exportsWorkbook();
     void exportCanBeCancelled();
+    void cancelledExportLeavesNoOpenFile();
     void exportReportsBadTarget();
     void exportKeepsWholeValues_data();
     void exportKeepsWholeValues();
@@ -494,7 +495,7 @@ void TestRecording::exportsCsv() {
     QCOMPARE(lines.size(), 13);
     QCOMPARE(QString::fromUtf8(lines[0].trimmed()),
              QStringLiteral("time,seconds,Номер пакета,\"Температура, °C\",\"Вологість, %\","
-                            "\"Тиск, hPa\",\"Швидкість вітру, m/s\",Дощ"));
+                            "\"Тиск, гПа\",\"Швидкість вітру, м/с\",Дощ"));
     const QByteArray time = QDateTime::fromMSecsSinceEpoch(1'800'000'000'600)
                                 .toString(QStringLiteral("yyyy-MM-ddTHH:mm:ss.zzz"))
                                 .toLatin1();
@@ -542,6 +543,28 @@ void TestRecording::exportCanBeCancelled() {
         QVERIFY(!QFile::exists(path(name)));
         QVERIFY(!QFile::exists(path(name) + QStringLiteral(".part")));
     }
+}
+
+/// The workbook keeps its rows in temporary files. They have no name on Linux, so an open file is
+/// the only trace of a forgotten one.
+void TestRecording::cancelledExportLeavesNoOpenFile() {
+#ifdef Q_OS_LINUX
+    const auto openFiles = [] {
+        return QDir(QStringLiteral("/proc/self/fd"))
+            .entryList(QDir::System | QDir::AllEntries)
+            .size();
+    };
+    const qint64 id = makeSession(1200);
+    const auto before = openFiles();
+    for (int i = 0; i < 5; ++i) {
+        QVERIFY(exportSession(m_file, id, path("a.xlsx"), false, [](double) {
+                    return false;
+                }).cancelled);
+    }
+    QCOMPARE(openFiles(), before);
+#else
+    QSKIP("Counts the open files in /proc");
+#endif
 }
 
 void TestRecording::exportReportsBadTarget() {
@@ -690,6 +713,10 @@ void TestRecording::damagedFileIsNotAShortSession() {
         QVERIFY(!QFile::exists(path(name))); // nobody takes it for the whole session
         QVERIFY(result.file.contains(QLatin1String(" (partial).")));
         QVERIFY(QFileInfo(result.file).size() > 10'000);
+        // A second try does not replace the first one: nobody was asked.
+        const ExportResult second = exportSession(m_file, id, path(name), false, noStop);
+        QVERIFY(second.file.contains(QLatin1String(" (partial 2).")));
+        QVERIFY(QFile::exists(result.file));
     }
     Engine engine;
     engine.start(ReplaySettings{.database = m_file, .session = id, .speed = 0}, weather(), {});
@@ -795,12 +822,19 @@ void TestRecording::realFullDisk() {
     {
         Recorder recorder(file, infoFor(weather()), Micros(0));
         int number = 0;
-        while (recorder.active() && number < 1'000'000) {
-            recorder.add(std::chrono::milliseconds(number), RecordKind::Received,
-                         numbered(number % 65536));
-            if (++number % 100 == 0) {
-                std::this_thread::sleep_for(1ms);
+        const auto addPackets = [&](int count) {
+            for (int i = 0; i < count; ++i, ++number) {
+                recorder.add(std::chrono::milliseconds(number), RecordKind::Received,
+                             numbered(number % 65536));
             }
+        };
+        // One small portion must be saved before the flood, or a fast computer fills the disk with
+        // the very first one.
+        addPackets(100);
+        QTRY_VERIFY(recorder.status().bytes > 0 || !recorder.active());
+        while (recorder.active() && number < 1'000'000) {
+            addPackets(100);
+            std::this_thread::sleep_for(1ms);
         }
         const RecorderStatus status = recorder.status();
         QVERIFY(status.state == RecorderStatus::State::Failed);

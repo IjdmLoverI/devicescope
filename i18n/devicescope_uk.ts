@@ -131,6 +131,14 @@
         <translation>Файл більший за 1 МБ, це не опис пакета</translation>
     </message>
     <message>
+        <source>The setting &quot;%1&quot; is written twice</source>
+        <translation>Налаштування «%1» записане двічі</translation>
+    </message>
+    <message>
+        <source>This number is too large</source>
+        <translation>Це число завелике</translation>
+    </message>
+    <message>
         <source>This is not valid JSON: a comma, a bracket or a quote is missing or extra near this place</source>
         <translation>Це не правильний JSON: біля цього місця бракує коми, дужки чи лапок або вони зайві</translation>
     </message>
@@ -989,6 +997,10 @@ Bytes outside of packets: %1. Restarts of the packet number: %2.</source>
     <message>
         <source>Export the session</source>
         <translation>Експорт сеансу</translation>
+    </message>
+    <message>
+        <source>%1 already exists. Replace it?</source>
+        <translation>Файл %1 уже існує. Замінити його?</translation>
     </message>
     <message>
         <source>Excel workbook (*.xlsx)</source>
