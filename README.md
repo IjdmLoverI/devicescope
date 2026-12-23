@@ -58,7 +58,7 @@ source -> decoder (parser + packet numbers + limits) -> live store -> window, we
 C++20, Qt 6 Widgets, CMake. The core has no Qt and no threads. [Design notes](docs/design.md).
 
 On a laptop with a Core i7-10750H it took 50,000 packets a second for a minute with recording and
-the graph on, lost none, and used 13 % of one processor core and 46 MB of memory.
+the graph on, lost none, and used about 10 % of one processor core and 46 to 62 MB of memory (two runs).
 [How this was measured](docs/measurement.md).
 
 ## Build it yourself
